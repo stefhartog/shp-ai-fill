@@ -20,7 +20,8 @@ from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from .launcher import (MODULE, SERVER_MODULE, LaunchError, background_python, probe, read_config,
+from . import comfy_process
+from .launcher import (MODULE, SERVER_MODULE, LaunchError, background_python, manage_comfy, probe, read_config,
                        service_environment, set_startup, verify)
 from .shared.health import identity
 from .shared.lifecycle import BrowserHandler, BrowserServer
@@ -357,15 +358,27 @@ class ShellServer(BrowserServer):
         self.native_cleaned = False
         self.shutdown_error = None
         self.drain_client = None
+        self.drain_restart = False
         self.drain_thread = None
         self.shutdown_lock = threading.Lock()
         super().__init__(address, ShellHandler, close_with_ui=True, busy=worker.keep_alive, **kwargs)
+
+    def stop_comfy(self):
+        """On Quit (not Restart, which keeps the loaded models), stop the ComfyUI that AI Fill started itself."""
+        if self.drain_restart or not manage_comfy(self.worker.config):
+            return
+        try:
+            if comfy_process.stop(self.worker.data):
+                print(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} stopped the ComfyUI that AI Fill started", flush=True)
+        except (OSError, subprocess.SubprocessError) as error:
+            print(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} could not stop ComfyUI: {error}", flush=True)
 
     def native_drain(self):
         try:
             print(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} stopping owned services", flush=True)
             self.worker.close(force=self.force_shutdown, strict=True)
             self.native_cleaned = True
+            self.stop_comfy()
             print(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} owned services stopped", flush=True)
             self.shutdown()
         except (OSError, RuntimeError, subprocess.SubprocessError) as error:
@@ -485,6 +498,7 @@ class ShellHandler(BrowserHandler, BaseHTTPRequestHandler):
                         restart=req.get("restart", False), force=req.get("force", False))
                 if result["draining"]:
                     self.server.drain_client = req["client"]
+                    self.server.drain_restart = req.get("restart", False)
                     self.server.force_shutdown = req.get("force", False)
                     if self.server.force_shutdown:
                         self.server.daemon_threads = True

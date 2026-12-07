@@ -50,7 +50,10 @@ worker on free ports with `--no-browser`; desktop tests check the host logic wit
   `qt_controller.py` on Linux). The page calls `window.top.pywebview.api.pick_image` for Standalone Get.
   `launcher.service_environment()` passes `comfy`/`comfy_dir` and PhotoCraft settings to the worker; a set
   environment variable always wins. ComfyUI is started outside the worker's Job Object (`popen_outside_job`) so it
-  outlives AI Fill.
+  outlives the worker and Restart. With `manage_comfy` (default on) the worker starts ComfyUI on launch
+  (`AIFILL_COMFY_AUTOSTART`, `server.autostart_comfy`) and records any ComfyUI it starts (`comfy_process.py`,
+  pid + creation time in the data folder); on Quit, not Restart, `ShellServer.stop_comfy` stops only that one.
+  `tests/run.py` sets `AIFILL_COMFY_AUTOSTART=0` and a missing `AIFILL_COMFY_DIR` so tests never start a real one.
 - Install: `install.ps1` / `install.sh` (release assets; `-SourceDir`/`--source-dir` installs a local checkout via
   `git archive`, i.e. committed or `git write-tree` content only) install a tag into a marker-guarded folder, run
   `uv sync --locked`, then `python -m shp_ai_fill.configure` (`configure.py`: ComfyUI keys into `launcher.json` via

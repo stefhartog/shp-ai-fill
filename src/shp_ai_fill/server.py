@@ -28,6 +28,7 @@ from shp_ai_fill.shared.lifecycle import BrowserHandler, BrowserServer, script
 from shp_ai_fill.shared.local_output import write_local_result
 from shp_ai_fill.shared.platform_paths import data_folder, env
 
+from . import comfy_process
 from . import expand as X
 from . import photocraft_bridge as PCB
 
@@ -379,8 +380,9 @@ def comfy_command(folder, port, windows=None):
 
 
 def spawn_comfy(command, cwd, log):
-    """ComfyUI belongs to the user: it keeps running when AI Fill stops or restarts (on Windows it leaves the
-    worker's job object and gets no console window)."""
+    """ComfyUI outlives this worker: it keeps running when the worker stops or AI Fill restarts (on Windows it
+    leaves the worker's job object and gets no console window). With manage_comfy the supervisor stops it on Quit,
+    found through comfy_process's record."""
     options = {"cwd": cwd, "stdout": log, "stderr": subprocess.STDOUT, "stdin": subprocess.DEVNULL}
     if sys.platform == "win32":
         from shp_ai_fill.shared.windows_process import popen_outside_job
@@ -389,7 +391,8 @@ def spawn_comfy(command, cwd, log):
 
 
 def api_comfy_start(req):
-    """Start the local ComfyUI in the background (own session, so it keeps running if this page's server stops)."""
+    """Start the local ComfyUI in the background (own session, so it keeps running if this page's server stops)
+    and record it as started by AI Fill."""
     state = X.status(X.load_settings(SETTINGS_FILE))
     if state["reachable"]:
         return {"started": False, "message": "ComfyUI is already running"}
@@ -407,7 +410,21 @@ def api_comfy_start(req):
     DATA.mkdir(parents=True, exist_ok=True)
     with open(DATA / "comfy.log", "ab") as log:
         COMFY_PROC["p"] = spawn_comfy(found[1], found[0], log)
+    try:
+        comfy_process.record(DATA, COMFY_PROC["p"].pid)  # so Quit can stop it (manage_comfy)
+    except Exception as error:  # best effort: without a record, Quit just leaves this ComfyUI running
+        print(f"Could not record the started ComfyUI: {error}", flush=True)
     return {"started": True, "message": "Starting ComfyUI"}
+
+
+def autostart_comfy():
+    """Start ComfyUI along with AI Fill (launcher setting manage_comfy). Reports instead of raising: AI Fill still
+    opens when ComfyUI cannot be started here (not installed, remote address, or busy)."""
+    try:
+        with LOCK:
+            print(f"ComfyUI autostart: {api_comfy_start({})['message']}", flush=True)
+    except Exception as error:
+        print(f"ComfyUI autostart skipped: {error}", flush=True)
 
 
 SETUP_METHODS = (("expand", "flux2", "Crop & Expand: FLUX.2 dev"),
@@ -610,6 +627,8 @@ def main():
     srv = BrowserServer(("127.0.0.1", a.port), Handler, close_with_ui=a.close_with_ui,
                         busy=running, loaded=lambda: STATE["img"] is not None)
     print(f"SHP AI Fill: http://127.0.0.1:{srv.server_port}  (Ctrl+C to stop)", flush=True)
+    if env("COMFY_AUTOSTART") == "1":
+        threading.Thread(target=autostart_comfy, daemon=True).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

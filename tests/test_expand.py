@@ -176,7 +176,7 @@ def test_klein_lora(tmp):
         header("loras", name, {"transformer.transformer_blocks.0.attn.to_q.lora_A.weight": {"shape": [64, width]}})
     s = dict(X.DEFAULTS, method="flux2_klein", klein_lora=True, klein_lora_name="klein.safetensors",
              klein_lora_strength=0.75)
-    with patch.dict(X.os.environ, {"SHPC_COMFY_DIR": str(tmp)}):
+    with patch.dict(X.os.environ, {"AIFILL_COMFY_DIR": str(tmp)}):
         g = X.build_graph("p.png", (0, 0, 96, 0), "", 3, s)
         assert g["12"]["inputs"]["model"] == ["47", 0]
         assert g["47"]["inputs"] == {"model": ["5", 0], "lora_name": "klein.safetensors", "strength_model": 0.75}

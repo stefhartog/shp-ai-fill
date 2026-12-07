@@ -62,6 +62,8 @@ def read_config(path):
     comfy = config.get("comfy")
     if comfy is not None and (not isinstance(comfy, str) or not comfy.startswith(("http://", "https://"))):
         raise LaunchError(f"'comfy' must be a ComfyUI http(s) address in {path}")
+    if type(config.get("manage_comfy", True)) is not bool:
+        raise LaunchError(f"'manage_comfy' must be true or false in {path}")
     comfy_dir = config.get("comfy_dir")
     if comfy_dir is not None and (not isinstance(comfy_dir, str) or not Path(comfy_dir).is_absolute()):
         raise LaunchError(f"'comfy_dir' must be an absolute ComfyUI folder in {path}")
@@ -87,7 +89,13 @@ def service_environment(config, environ):
     for key, name in (("comfy", "COMFY"), ("comfy_dir", "COMFY_DIR")):
         if config.get(key) and f"AIFILL_{name}" not in result and f"SHPC_{name}" not in result:
             result[f"AIFILL_{name}"] = config[key]
+    # manage_comfy (default on): start ComfyUI with AI Fill; the supervisor stops the one it started on Quit.
+    result.setdefault("AIFILL_COMFY_AUTOSTART", "1" if manage_comfy(config) else "0")
     return result
+
+
+def manage_comfy(config):
+    return config.get("manage_comfy", True)
 
 
 def update_config(path, change):

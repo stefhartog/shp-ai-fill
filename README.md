@@ -113,6 +113,7 @@ server (`18768`). Both are configured in `launcher.json` in the config folder
 | `startup` | `{"fill": true}`, start AI Fill with the window |
 | `comfy` | optional ComfyUI address, e.g. `http://127.0.0.1:8188` |
 | `comfy_dir` | optional absolute ComfyUI folder, used to start it |
+| `manage_comfy` | `true` (default): start ComfyUI when AI Fill starts and stop it when you choose Quit. Only a ComfyUI that AI Fill started is stopped (also one started with the Start ComfyUI button); one you started yourself keeps running, and Restart keeps ComfyUI and its loaded models. `false`: never start or stop it automatically |
 | `photocraft` | optional saved PhotoCraft connection |
 
 Environment variables (below) take precedence over `comfy` and `comfy_dir`.
