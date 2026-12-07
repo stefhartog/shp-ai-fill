@@ -1,6 +1,6 @@
 # Transition plan: AI Fill as a standalone app
 
-Status: **Phases 1–4 done** (2026-12-07, branch `standalone-phase1-rename`); the first release is not tagged yet. Follows the route shp-portrait-tools took after the split
+Status: **Phases 1–4 done** (2026-12-07, branch `standalone-phase1-rename`); the first release will be `v0.2.0` (in line with portrait-tools) and is not tagged yet. Follows the route shp-portrait-tools took after the split
 (its `TRANSITION-install-and-split.md` and commits `76416e4..cacca64`), adapted to AI Fill.
 
 ## Decisions
@@ -93,5 +93,4 @@ installers download the tag's source archive, so the assets must come from the s
 
 ## Open questions
 
-- Version for the first tagged release (0.2.0 to line up with portrait-tools, or 1.0.0)?
 - Keep the browser-tab mode (`--no-browser`) as a supported way to run, or only for development?
