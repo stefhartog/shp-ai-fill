@@ -1,6 +1,6 @@
 # Transition plan: AI Fill as a standalone app
 
-Status: **Phases 1–3 done** (2026-12-07, branch `standalone-phase1-rename`); Phase 4 planned. Follows the route shp-portrait-tools took after the split
+Status: **Phases 1–4 done** (2026-12-07, branch `standalone-phase1-rename`); the first release is not tagged yet. Follows the route shp-portrait-tools took after the split
 (its `TRANSITION-install-and-split.md` and commits `76416e4..cacca64`), adapted to AI Fill.
 
 ## Decisions
@@ -66,7 +66,7 @@ Windows ComfyUI start (today Linux-only): find `venv\Scripts\python.exe` / `.ven
 build's `python_embeded\python.exe`; start it detached and outside the worker's Job Object
 (`popen_outside_job`, as portrait-tools does for PhotoCraft) so it survives AI Fill restarts.
 
-## Phase 4: One-command installer, first tagged release
+## Phase 4: One-command installer, first tagged release — done (tag pending)
 
 `install.ps1` / `install.sh` as release assets, installing that tag for the current user: WebView2 check on Windows,
 Qt runtime check on Linux, uv if missing, Python 3.13, `uv sync --locked`, `launcher.json`, Start Menu shortcut /
@@ -74,6 +74,16 @@ Qt runtime check on Linux, uv if missing, Python 3.13, `uv sync --locked`, `laun
 `seam-color-correct` node into a ComfyUI folder the user names (refuse to overwrite, as `MODELS.md` does).
 First-launch check in Settings: ComfyUI reachable, required nodes and model files per method (`expand.status()`
 already computes this), PhotoCraft pairing.
+
+Done as: `install.ps1` / `install.sh` (options `-ComfyUrl`/`--comfy`, `-ComfyDir`/`--comfy-dir`, `-InstallNode`/
+`--install-node`, `-SourceDir`/`--source-dir` for a local checkout), `python -m shp_ai_fill.configure` (writes the
+ComfyUI keys into `launcher.json`, copies the node, never overwrites), the page's **Setup check** panel
+(`/api/setup`: one `/object_info` call, every method, PhotoCraft, a Start ComfyUI button), and the Start Menu
+shortcut reported as up to date on an update.
+
+Releasing: merge to `main`, tag `vX.Y.Z` (matching `version` in `pyproject.toml`), push the tag, then create the
+GitHub release with both installers as assets, e.g. `gh release create vX.Y.Z install.ps1 install.sh`. The
+installers download the tag's source archive, so the assets must come from the same tag.
 
 ## Later
 

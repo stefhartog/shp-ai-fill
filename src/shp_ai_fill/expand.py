@@ -735,12 +735,14 @@ class Comfy:
         return "ComfyUI reported an error"
 
 
-def status(settings, url=None):
-    """What the page needs to know: is ComfyUI up with everything the graph uses. {ok, reachable, message, unets, upscalers}."""
-    try:
-        info = Comfy(url).object_info()
-    except ExpandError as e:
-        return {"ok": False, "reachable": False, "message": str(e), "unets": [], "upscalers": []}
+def status(settings, url=None, info=None):
+    """What the page needs to know: is ComfyUI up with everything the graph uses. {ok, reachable, message, unets, upscalers}.
+    `info` is an /object_info answer already fetched (the setup check asks once for every method)."""
+    if info is None:
+        try:
+            info = Comfy(url).object_info()
+        except ExpandError as e:
+            return {"ok": False, "reachable": False, "message": str(e), "unets": [], "upscalers": []}
 
     def options(node, field):
         inputs = info.get(node, {}).get("input", {})

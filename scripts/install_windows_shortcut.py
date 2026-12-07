@@ -60,6 +60,17 @@ def read_shortcut(path):
             "app_id": shortcut_app_id(path)}
 
 
+def same_shortcut(link, pythonw, config, repo):
+    """An existing shortcut that already starts this copy with this config (a reinstall/update keeps it quietly)."""
+    try:
+        existing = read_shortcut(link)
+    except (RuntimeError, OSError, subprocess.SubprocessError):
+        return False
+    return (os.path.normcase(existing["target"]) == os.path.normcase(str(pythonw))
+            and existing["arguments"] == shortcut_arguments(config)
+            and os.path.normcase(existing["cwd"]) == os.path.normcase(str(repo)))
+
+
 def locations(args):
     if args.output_dir:
         base = Path(args.output_dir)
@@ -114,8 +125,12 @@ def main(argv=None):
               file=sys.stderr)
         status = 1
     print(f"Target:     {pythonw}\nArguments:  {shortcut_arguments(args.config)}\nStart in:   {repo}")
+    current = set()
     for link in links:
-        if link.exists() and not args.force:
+        if link.exists() and not args.force and same_shortcut(link, pythonw, args.config, repo):
+            print(f"Up to date: {link}")
+            current.add(link)
+        elif link.exists() and not args.force:
             print(f"Exists (skipped, use --force to replace): {link}")
             status = status or 1
         elif args.dry_run:

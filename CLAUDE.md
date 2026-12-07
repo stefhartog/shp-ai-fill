@@ -7,8 +7,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 SHP AI Fill: a local app (stdlib HTTP server + single HTML page, shown in a desktop window or a browser) that does **Crop & Expand** (outpainting) and
 **Patch Fill** (inpainting) for portraits by driving the user's own external ComfyUI over HTTP/WebSocket. It can
 get/send documents from/to PhotoCraft. It was split out of `shp-portrait-tools` (see `PROVENANCE.md`) and is being made a standalone desktop app
-in phases (`TRANSITION-standalone.md`; Phases 1–3 done: rename; PhotoCraft/Standalone connection, watch folder
-removed; desktop window + tray. Phase 4, the installer, is next).
+in phases (`TRANSITION-standalone.md`; Phases 1–4 done: rename; PhotoCraft/Standalone connection, watch folder
+removed; desktop window + tray; one-command installer. The first release is not tagged yet).
 
 Naming and compatibility rules:
 - Command `shp-ai-fill` is the desktop launcher (`launcher.py`); `shp-ai-fill-web` is the plain web app (`app.py`),
@@ -51,6 +51,11 @@ worker on free ports with `--no-browser`; desktop tests check the host logic wit
   `launcher.service_environment()` passes `comfy`/`comfy_dir` and PhotoCraft settings to the worker; a set
   environment variable always wins. ComfyUI is started outside the worker's Job Object (`popen_outside_job`) so it
   outlives AI Fill.
+- Install: `install.ps1` / `install.sh` (release assets; `-SourceDir`/`--source-dir` installs a local checkout via
+  `git archive`, i.e. committed or `git write-tree` content only) install a tag into a marker-guarded folder, run
+  `uv sync --locked`, then `python -m shp_ai_fill.configure` (`configure.py`: ComfyUI keys into `launcher.json` via
+  `launcher.update_config`, seam node copy that never overwrites) and the shortcut / `.desktop` scripts. The page's
+  Setup check panel calls `/api/setup` (`server.api_setup`, one `/object_info` for all `SETUP_METHODS`).
 - `src/shp_ai_fill/server.py` — `ThreadingHTTPServer` on 127.0.0.1. POST JSON routes in the `ROUTES` dict; every
   route runs under a global `LOCK` except `NO_LOCK` (`/api/job`, `/api/cancel`, which must answer while a run is in
   progress). The connection (`photocraft` or `standalone`, `connection.json` in the data folder) gates the editor:

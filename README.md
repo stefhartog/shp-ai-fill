@@ -26,15 +26,57 @@ The choice is remembered. The PhotoCraft watch folder of earlier versions is gon
 
 ## Requirements
 
-- Windows 10/11 or Linux, Git, Python 3.13 and [uv](https://docs.astral.sh/uv/).
+- Windows 10/11 or Linux (x86_64 or aarch64).
 - For the desktop window: the Microsoft Edge WebView2 Runtime on Windows (normally present); on
-  Linux the Qt libraries PySide6 needs (installed by `uv sync`; a desktop session is required).
+  Linux a desktop session and the system libraries Qt needs (e.g. `libxcb-cursor0`).
 - ComfyUI in its **own** Python environment with a supported GPU, plus the models and custom
-  nodes for the method you use. See [MODELS.md](MODELS.md). This project does not install
-  ComfyUI or any model.
+  nodes for the method you use. See [MODELS.md](MODELS.md). AI Fill does not install ComfyUI or
+  any model.
 - Optional: PhotoCraft for Get/Send.
 
-## Install and run
+## Install
+
+One command installs the latest release for the current user (no administrator/root rights). It
+installs [uv](https://docs.astral.sh/uv/) if needed, downloads the release, installs Python 3.13 and
+the locked dependencies, writes `launcher.json`, adds a Start Menu / app-menu launcher and starts
+AI Fill.
+
+**Windows** (PowerShell):
+
+```powershell
+irm https://github.com/stefhartog/shp-ai-fill/releases/latest/download/install.ps1 | iex
+```
+
+**Linux:**
+
+```sh
+curl -LsSf https://github.com/stefhartog/shp-ai-fill/releases/latest/download/install.sh | sh
+```
+
+Tell it where your ComfyUI is to let AI Fill start it and to install the `seam-color-correct` node
+there (an existing node folder is never replaced; if it differs, the installer says so and leaves it):
+
+```powershell
+& ([scriptblock]::Create((irm https://github.com/stefhartog/shp-ai-fill/releases/latest/download/install.ps1))) -ComfyDir D:\ComfyUI_windows_portable -InstallNode
+```
+
+```sh
+curl -LsSf https://github.com/stefhartog/shp-ai-fill/releases/latest/download/install.sh | sh -s -- --comfy-dir ~/ComfyUI --install-node
+```
+
+Run the same command again to **update**; settings, presets and results are kept. The app is
+installed in `%LOCALAPPDATA%\Programs\shp-ai-fill` (Windows) or `~/.local/share/shp-ai-fill-app`
+(Linux). The other options (a specific release, another folder, a ComfyUI on another address with
+`-ComfyUrl` / `--comfy`, no launch at the end, and on Windows a Desktop shortcut) are listed at the
+top of [install.ps1](install.ps1) and [install.sh](install.sh). The installer never replaces a
+shortcut or launcher file it did not write.
+
+After the first start, open **Setup check** at the bottom of the left panel (it opens by itself
+while no method is ready): it shows whether ComfyUI is reachable (with a button to start a local
+one), whether the seam node is loaded, which nodes or model files each method still lacks, and
+whether PhotoCraft is paired.
+
+## Run from a checkout
 
 ```sh
 git clone https://github.com/stefhartog/shp-ai-fill.git "$HOME/shp-ai-fill"
@@ -51,7 +93,7 @@ Restart refuse while a generation runs. Starting it again brings the existing wi
 not running, the page can start it (Linux and Windows, including the portable build); it keeps
 running when AI Fill quits.
 
-Menu entries:
+Menu entries for a checkout (the installer does this for you):
 
 - Windows: `uv run --no-sync python scripts/install_windows_shortcut.py` adds a Start Menu shortcut
   (`--desktop` also on the desktop, `--dry-run` shows what it would write, `--remove` takes it away).
@@ -60,7 +102,8 @@ Menu entries:
 
 The window is backed by a small local supervisor (default `http://127.0.0.1:18770`) and the AI Fill
 server (`18768`). Both are configured in `launcher.json` in the config folder
-(`~/.config/shp-ai-fill`, Windows `%APPDATA%\shp-ai-fill`), which is created on first start:
+(`~/.config/shp-ai-fill`, Windows `%APPDATA%\shp-ai-fill`), which is created on first start
+(`python -m shp_ai_fill.configure --comfy URL --comfy-dir DIR [--install-node]` sets the ComfyUI keys):
 
 | Key | Meaning |
 | --- | --- |

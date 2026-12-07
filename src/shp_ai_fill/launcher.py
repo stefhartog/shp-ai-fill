@@ -90,13 +90,12 @@ def service_environment(config, environ):
     return result
 
 
-def set_startup(path, name, enabled):
-    if name != MODULE or type(enabled) is not bool:
-        raise LaunchError("Startup preference requires a known module and a boolean")
+def update_config(path, change):
+    """Apply change(config) to launcher.json under its lock. The result is validated before it replaces the file."""
     temporary = None
     with file_lock(path.with_suffix(path.suffix + ".lock")):
         config = read_config(path)
-        config["startup"][name] = enabled
+        change(config)
         try:
             with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, prefix=path.name + ".", delete=False) as out:
                 temporary = Path(out.name)
@@ -104,11 +103,18 @@ def set_startup(path, name, enabled):
                 out.write("\n")
                 out.flush()
                 os.fsync(out.fileno())
+            read_config(temporary)
             temporary.replace(path)
         finally:
             if temporary is not None:
                 temporary.unlink(missing_ok=True)
-    return config["startup"]
+    return config
+
+
+def set_startup(path, name, enabled):
+    if name != MODULE or type(enabled) is not bool:
+        raise LaunchError("Startup preference requires a known module and a boolean")
+    return update_config(path, lambda config: config["startup"].__setitem__(name, enabled))["startup"]
 
 
 def probe(port):

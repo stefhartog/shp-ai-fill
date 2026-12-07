@@ -1,2 +1,4 @@
 # Keep the ComfyUI node byte-identical (its SHA-256 is checked by tests).
 comfyui/custom_nodes/** -text
+# The Linux installer runs as `curl ... | sh`: CRLF would break it.
+*.sh text eol=lf

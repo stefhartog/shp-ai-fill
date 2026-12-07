@@ -32,6 +32,14 @@
   aside.patch-mode #xInfo { padding-inline:0; margin:8px 0; }
   aside.patch-mode details.grp > summary::after { display:none; }
   aside > details.crop-section, aside.patch-mode > details.crop-section { border-top:1px solid var(--line); }
+  #xSetupSummary { text-transform:none; letter-spacing:0; font-weight:400; color:var(--dim); }
+  #xSetupList { list-style:none; margin:4px 0 8px; padding:0; font-size:12px; }
+  #xSetupList li { display:grid; grid-template-columns:16px minmax(0, 1fr); gap:2px 4px; padding:3px 0; }
+  #xSetupList li > b { font-weight:600; }
+  #xSetupList li.ok > b { color:var(--status-accent, var(--acc)); }
+  #xSetupList li.bad > b { color:#ff7b7b; }
+  #xSetupList li > small { grid-column:2; color:var(--dim); overflow-wrap:anywhere; }
+  .setup-actions { display:flex; gap:4px; margin-bottom:12px; } .setup-actions button { flex:1; }
   .ratios { display:grid; grid-template-columns:repeat(6, 1fr); gap:4px; margin:6px 0; }
   #xRatios[hidden], #xPatchControls[hidden] { display:none; }
   .ratios button, .seg button { padding:5px 2px; font-size:12px; white-space:nowrap; }
@@ -90,6 +98,13 @@
       <div id="xAdv"></div>
       <textarea id="xPrompt" placeholder="Optional: describe what the new area should show. Empty continues the scene." title="Optional prompt for the new area. Empty = continue the scene."></textarea>
       <button id="xFreeMemory" title="Request model unload and memory cleanup only while Comfy is idle. The next generation reloads models; not all RAM/VRAM can be freed while Comfy is running.">Free Comfy memory</button>
+    </div>
+  </details>
+  <details class="crop-section" id="xSetup">
+    <summary>Setup check <span id="xSetupSummary"></span></summary>
+    <div class="gbody">
+      <ul id="xSetupList"></ul>
+      <div class="setup-actions"><button id="xSetupStart" hidden title="Start the local ComfyUI in the background. It keeps running when AI Fill quits.">Start ComfyUI</button><button id="xSetupRecheck" title="Ask ComfyUI and PhotoCraft again.">Check again</button></div>
     </div>
   </details>
 </aside>
@@ -611,7 +626,7 @@ $('xConnection').onchange = async () => {
     if (X.sourceKind === 'photocraft') X.sourceKind = null;
     setStatus(X.connection === 'standalone' ? 'Standalone: Get Image opens a local picture; Send Result saves beside it.' : 'PhotoCraft: Get Image takes the active document; Send Result adds a layer.', false, true);
   } catch (e) { $('xConnection').value = X.connection; setStatus(e.message, true); }
-  xTransferTitles(); xButtons();
+  xTransferTitles(); xButtons(); loadSetup();
 };
 
 const SETKEYS = ['guidance','steps','megapixels','feathering','unet','upscale','lora','seam_correction'];
@@ -682,6 +697,47 @@ function showSettings(v) {
     else if (SL[k]) SL[k](value);
   });
 }
+let setupFirst = true, setupRequest = 0;
+async function loadSetup() {
+  const request = ++setupRequest, list = $('xSetupList');
+  $('xSetupRecheck').disabled = true;
+  let r;
+  try { r = await api('/api/setup', {}); }
+  catch (e) { if (request === setupRequest) { list.replaceChildren(setupItem(false, 'Setup check failed', e.message)); $('xSetupRecheck').disabled = false; } return; }
+  if (request !== setupRequest) return;
+  $('xSetupRecheck').disabled = false;
+  const c = r.comfy, items = [];
+  items.push(setupItem(c.reachable, 'ComfyUI at ' + c.url, c.reachable ? '' : c.startable
+    ? 'Not running. Start it here (from ' + c.folder + ').'
+    : 'Not running here, and no ComfyUI to start in ' + c.folder + '. Start ComfyUI yourself, or set comfy / comfy_dir in launcher.json.'));
+  if (c.reachable) items.push(setupItem(r.node, 'Seam colour node', r.node ? '' : 'Copy comfyui/custom_nodes/seam-color-correct into ComfyUI’s custom_nodes (the installer can do it) and restart ComfyUI.'));
+  r.methods.forEach(m => items.push(setupItem(m.ok, m.label, m.ok ? '' : c.reachable ? m.message + ' (see MODELS.md)' : 'Waiting for ComfyUI')));
+  items.push(r.connection === 'photocraft'
+    ? setupItem(r.photocraft.connected, 'PhotoCraft', r.photocraft.connected ? '' : r.photocraft.message)
+    : setupItem(true, 'Standalone', 'No PhotoCraft needed.'));
+  list.replaceChildren(...items);
+  const ready = r.methods.filter(m => m.ok).length;
+  $('xSetupSummary').textContent = '· ' + ready + ' of ' + r.methods.length + ' methods ready';
+  $('xSetupStart').hidden = c.reachable || !c.startable;
+  if (setupFirst && !ready) { $('xSetup').open = true; $('xSetup').scrollIntoView({block:'nearest'}); }
+  setupFirst = false;
+}
+function setupItem(ok, label, detail) {
+  const li = document.createElement('li'), mark = document.createElement('b'), text = document.createElement('span');
+  li.className = ok ? 'ok' : 'bad'; mark.textContent = ok ? '✓' : '✗'; mark.setAttribute('aria-label', ok ? 'ready' : 'not ready');
+  text.textContent = label; li.append(mark, text);
+  if (detail) { const small = document.createElement('small'); small.textContent = detail; li.append(small); }
+  return li;
+}
+$('xSetupRecheck').onclick = loadSetup;
+$('xSetup').ontoggle = () => { if ($('xSetup').open && !setupFirst) loadSetup(); };
+$('xSetupStart').onclick = async () => {
+  $('xSetupStart').disabled = true;
+  try { setStatus((await api('/api/comfy/start', {})).message, false, true); loadStatus(); }
+  catch (e) { setStatus(e.message, true); }
+  finally { $('xSetupStart').disabled = false; }
+};
+let comfyReachable = null;
 let statusRetry = null;
 let statusRequest = 0;
 async function loadStatus() {
@@ -693,6 +749,8 @@ async function loadStatus() {
     X.ready = false; setStatus(e.message, true); xInfo(); return;
   }
   if (request !== statusRequest) return;
+  if (comfyReachable === false && r.reachable !== false) loadSetup();
+  comfyReachable = r.reachable !== false;
   showSettings(r.settings);
   fillSelect('sunet', r.unets, r.settings[settingKey('unet')]);
   fillSelect('supscale', ['lanczos', ...r.upscalers], r.settings[settingKey('upscale')]);
@@ -829,7 +887,7 @@ async function initializeCrop() {
   X.initialized=true;
   if(parent!==window)parent.postMessage({type:'shp-crop-ready'},location.origin);
 }
-loadConnection().then(loadList).catch(e => setStatus(e.message, true)); initializeCrop();
+loadConnection().then(loadList).catch(e => setStatus(e.message, true)); initializeCrop(); loadSetup();
 </script>
 </body>
 </html>

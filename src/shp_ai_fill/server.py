@@ -407,6 +407,47 @@ def api_comfy_start(req):
     return {"started": True, "message": "Starting ComfyUI"}
 
 
+SETUP_METHODS = (("expand", "flux2", "Crop & Expand: FLUX.2 dev"),
+                 ("expand", "flux1_fill", "Crop & Expand: FLUX.1 Fill"),
+                 ("expand", "flux2_klein", "Crop & Expand: FLUX.2 Klein"),
+                 ("patch", "flux1_fill", "Patch Fill: FLUX.1 Fill"))
+
+
+def api_setup(req):
+    """First-start checklist: ComfyUI reachable (or startable here), each method's nodes and models, PhotoCraft."""
+    try:
+        info, error = X.Comfy().object_info(), ""
+    except X.ExpandError as e:
+        info, error = None, str(e)
+    methods = []
+    for mode, method, label in SETUP_METHODS:
+        if info is None:
+            ok, message = False, "ComfyUI is not reachable"
+        else:
+            try:
+                result = X.status({**mode_settings({"mode": mode}), "method": method}, info=info)
+                ok, message = result["ok"], result["message"]
+            except (X.ExpandError, ValueError, KeyError) as e:
+                ok, message = False, str(e)
+        methods.append({"mode": mode, "method": method, "label": label, "ok": ok, "message": message})
+    u = urllib.parse.urlparse(X.COMFY_URL)
+    local = u.hostname in ("127.0.0.1", "localhost")
+    return {"comfy": {"url": X.COMFY_URL, "reachable": info is not None, "message": error,
+                      "folder": str(COMFY_DIR),
+                      "startable": local and comfy_command(COMFY_DIR, u.port or 8188) is not None},
+            "node": info is not None and "SeamColorCorrect" in info,
+            "methods": methods, "connection": connection(), "photocraft": setup_photocraft()}
+
+
+def setup_photocraft():
+    """PhotoCraft status in setup words: a missing control token means 'not set up yet', not a file error."""
+    result = api_pc_status({})
+    if not result.get("connected") and str(result.get("message", "")).startswith("no control token"):
+        result = {**result, "message": "Not set up yet: PhotoCraft has not given AI Fill a control token. Start "
+                                       "PhotoCraft with its AI Fill connection enabled, or choose Standalone."}
+    return result
+
+
 def api_settings(req):
     if (req.get("values") or req.get("reset")) and running():
         raise ValueError("wait for the running expansion to finish or cancel it")
@@ -483,7 +524,7 @@ def api_preset_delete(req):
     return d
 
 
-ROUTES = {"/api/connection": api_connection, "/api/comfy/start": api_comfy_start, "/api/comfy/free": api_comfy_free, "/api/presets": api_presets, "/api/presets/save": api_preset_save, "/api/presets/load": api_preset_load, "/api/presets/delete": api_preset_delete, "/api/select": api_select, "/api/settings": api_settings, "/api/status": api_status, "/api/load": api_load, "/api/fetch": api_fetch, "/api/run": api_run, "/api/job": api_job,
+ROUTES = {"/api/connection": api_connection, "/api/comfy/start": api_comfy_start, "/api/comfy/free": api_comfy_free, "/api/presets": api_presets, "/api/presets/save": api_preset_save, "/api/presets/load": api_preset_load, "/api/presets/delete": api_preset_delete, "/api/select": api_select, "/api/settings": api_settings, "/api/status": api_status, "/api/setup": api_setup, "/api/load": api_load, "/api/fetch": api_fetch, "/api/run": api_run, "/api/job": api_job,
           "/api/cancel": api_cancel, "/api/send": api_send, "/api/save": api_save,
           "/api/pc/status": api_pc_status, "/api/send-result": api_send_result}
 NO_LOCK = {"/api/job", "/api/cancel"}  # must answer while a run is going
