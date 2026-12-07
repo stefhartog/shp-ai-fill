@@ -144,16 +144,19 @@ def main(argv=None):
     if status == 1 and not pythonw.exists():
         return status
 
-    pending = [link for link in links if not link.exists() or args.force]
-    if not pending:
-        return status
+    # Written on every run, also when the shortcuts are up to date: a shortcut whose icon file is missing shows a
+    # blank page in the taskbar and Start menu, and rerunning the installer must repair that.
     use_icon = not args.no_icon
     if use_icon:
         try:
             write_icon(icon)
+            print(f"Icon:       {icon}")
         except Exception as error:
             print(f"Icon skipped: {error}", file=sys.stderr)
             use_icon = False
+    pending = [link for link in links if not link.exists() or args.force]
+    if not pending:
+        return status
     for link in pending:
         link.parent.mkdir(parents=True, exist_ok=True)
         powershell(CREATE_SCRIPT, SHP_LNK=str(link), SHP_TARGET=str(pythonw), SHP_ARGS=shortcut_arguments(args.config),

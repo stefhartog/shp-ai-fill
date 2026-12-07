@@ -196,6 +196,15 @@ class ShortcutInstallerTests(unittest.TestCase):
         self.assertEqual(self.run_installer("--remove"), 0)
         self.assertFalse(any(link.exists() for link in self.links))
 
+    def test_missing_icon_is_restored_for_an_up_to_date_shortcut(self):
+        self.assertEqual(self.run_installer(), 0)
+        icon = self.out / "shp-ai-fill.ico"
+        icon.unlink()
+        before = self.installer.read_shortcut(self.links[0])
+        self.assertEqual(self.run_installer(), 0)
+        self.assertTrue(icon.exists())
+        self.assertEqual(self.installer.read_shortcut(self.links[0]), before)
+
     def test_app_id_update_preserves_shortcut_properties(self):
         self.assertEqual(self.run_installer(), 0)
         link = self.links[0]
