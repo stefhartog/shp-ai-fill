@@ -1,6 +1,6 @@
 # Plan: a Photoshop connection for AI Fill
 
-Status: steps 1–3 confirmed live in Photoshop; step 4 packaged (`plugins/releases/0.3.0/`), waiting for an install check. Windows only, since Photoshop has no Linux version.
+Status: steps 1–4 done and confirmed live in Photoshop (the .ccx installs through Creative Cloud Desktop). Next: step 5, release v0.3.0. Windows only, since Photoshop has no Linux version.
 
 ## Goal
 
