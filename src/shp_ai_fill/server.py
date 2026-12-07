@@ -14,6 +14,7 @@ import io
 import json
 import os
 import subprocess
+import sys
 import threading
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -359,6 +360,34 @@ COMFY_DIR = Path(env("COMFY_DIR", "~/ComfyUI")).expanduser()
 COMFY_PROC = {"p": None}
 
 
+def comfy_command(folder, port, windows=None):
+    """(working folder, command) that starts a local ComfyUI, or None. Its own venv/.venv first; on Windows also
+    the portable build's python_embeded beside the ComfyUI folder."""
+    windows = sys.platform == "win32" if windows is None else windows
+    home = X.comfy_home(folder)
+    if not (home / "main.py").is_file():
+        return None
+    for venv in ("venv", ".venv"):
+        python = home / venv / ("Scripts/python.exe" if windows else "bin/python")
+        if python.is_file():
+            return home, [str(python), "main.py", "--port", str(port)]
+    if windows:
+        python = home.parent / "python_embeded" / "python.exe"
+        if python.is_file():
+            return home, [str(python), "-s", "main.py", "--windows-standalone-build", "--port", str(port)]
+    return None
+
+
+def spawn_comfy(command, cwd, log):
+    """ComfyUI belongs to the user: it keeps running when AI Fill stops or restarts (on Windows it leaves the
+    worker's job object and gets no console window)."""
+    options = {"cwd": cwd, "stdout": log, "stderr": subprocess.STDOUT, "stdin": subprocess.DEVNULL}
+    if sys.platform == "win32":
+        from shp_ai_fill.shared.windows_process import popen_outside_job
+        return popen_outside_job(command, **options)
+    return subprocess.Popen(command, start_new_session=True, **options)
+
+
 def api_comfy_start(req):
     """Start the local ComfyUI in the background (own session, so it keeps running if this page's server stops)."""
     if X.status(X.load_settings(SETTINGS_FILE))["reachable"]:
@@ -369,13 +398,12 @@ def api_comfy_start(req):
     u = urllib.parse.urlparse(X.COMFY_URL)
     if u.hostname not in ("127.0.0.1", "localhost"):
         raise ValueError(f"ComfyUI at {X.COMFY_URL} is not on this machine; start it there")
-    py = next((COMFY_DIR / v / "bin" / "python" for v in ("venv", ".venv") if (COMFY_DIR / v / "bin" / "python").exists()), None)
-    if py is None or not (COMFY_DIR / "main.py").exists():
-        raise ValueError(f"no ComfyUI found in {COMFY_DIR} (set AIFILL_COMFY_DIR)")
+    found = comfy_command(COMFY_DIR, u.port or 8188)
+    if found is None:
+        raise ValueError(f"no ComfyUI found in {COMFY_DIR} (set comfy_dir in launcher.json or AIFILL_COMFY_DIR)")
     DATA.mkdir(parents=True, exist_ok=True)
     with open(DATA / "comfy.log", "ab") as log:
-        COMFY_PROC["p"] = subprocess.Popen([str(py), "main.py", "--port", str(u.port or 8188)], cwd=COMFY_DIR, stdout=log,
-                                           stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
+        COMFY_PROC["p"] = spawn_comfy(found[1], found[0], log)
     return {"started": True, "message": "Starting ComfyUI"}
 
 
@@ -476,7 +504,7 @@ class Handler(BrowserHandler, BaseHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split("?")[0]
         if path == "/api/health":
-            return self.send(200, json.dumps({**identity("crop", DATA),
+            return self.send(200, json.dumps({**identity("fill", DATA),
                 "ui_lifecycle": 1 if getattr(self.server, "lifetime", None) else 0}).encode(), "application/json")
         if path == "/static/lifecycle.js":
             return self.send(200, script(), "text/javascript; charset=utf-8")

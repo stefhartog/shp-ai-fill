@@ -50,6 +50,13 @@ def global_config_dir():
     return _config_base() / APP
 
 
+def state_root():
+    """Logs and the launcher lock: under the data folder on Windows, XDG state on Linux."""
+    if sys.platform == "win32":
+        return data_folder() / "state"
+    return Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local" / "state")) / APP
+
+
 def photocraft_config_dir():
     """PhotoCraft token/exchange folders keep the old name: PhotoCraft is set up against them."""
     if sys.platform == "win32":

@@ -804,9 +804,17 @@ def _weight_header(roots, name):
     raise ValueError(f"cannot inspect local weights '{name}'")
 
 
+def comfy_home(folder=None):
+    """The ComfyUI folder holding main.py and models/: AIFILL_COMFY_DIR (default ~/ComfyUI), or its `ComfyUI`
+    subfolder when that names the root of the Windows portable build."""
+    folder = Path(folder if folder is not None else env("COMFY_DIR", "~/ComfyUI")).expanduser()
+    inner = folder / "ComfyUI"
+    return inner if not (folder / "main.py").is_file() and (inner / "main.py").is_file() else folder
+
+
 def klein_lora_check(settings):
     """Conservatively check known FLUX LoRA projections without loading tensor data or allocating GPU memory."""
-    root = Path(env("COMFY_DIR", "~/ComfyUI")).expanduser() / "models"
+    root = comfy_home() / "models"
     try:
         model = _weight_header([root / "diffusion_models", root / "unet"], settings["klein_unet"])
         width = model["double_blocks.0.img_attn.qkv.weight"]["shape"][1]

@@ -503,7 +503,9 @@ async function xGet() {
         if (!$('xFiles').hidden) { $('xFiles').focus(); setStatus('Choose a picture from the list next to Get Image.'); return; }
         throw new Error('Opening a local file needs the AI Fill desktop window. In a plain browser, start AI Fill with --dir and choose from the list.');
       }
-      const path = window.prompt('SHP_OPEN_IMAGE_V1');
+      const picker = desktopPicker();
+      if (!picker) throw new Error('The AI Fill desktop window is still starting its file chooser; try again in a moment.');
+      const path = await picker.pick_image();
       if (!path) return;
       setStatus('Opening local picture...');
       xLoaded(await api('/api/load', {path}));
@@ -515,6 +517,14 @@ async function xGet() {
     xLoaded(await api('/api/fetch', {}));
   } catch (e) { setStatus(e.message, true); }
   finally { xTransferBusy(false); }
+}
+// The desktop host exposes its native file chooser through pywebview's JS API on the top window
+// (same origin as this page); it returns a path, or null when cancelled.
+function desktopPicker() {
+  try {
+    const api = window.top && window.top.pywebview && window.top.pywebview.api;
+    return api && typeof api.pick_image === 'function' ? api : null;
+  } catch (e) { return null; }
 }
 function xTransferBusy(value) { X.transferring = value; setBusy(value); xButtons(); xInfo(); }
 function xTransferTitles() {

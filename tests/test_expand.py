@@ -468,12 +468,15 @@ def test_server(tmp):
             S.COMFY_PROC["p"] = None
             S.COMFY_DIR = tmp / "nocomfy"
             assert "no ComfyUI found" in post("/api/comfy/start", {})["error"]
-            (tmp / "cf" / "venv" / "bin").mkdir(parents=True)
-            (tmp / "cf" / "venv" / "bin" / "python").write_text("")
+            python = tmp / "cf" / "venv" / ("Scripts/python.exe" if S.sys.platform == "win32" else "bin/python")
+            python.parent.mkdir(parents=True)
+            python.write_text("")
             (tmp / "cf" / "main.py").write_text("")
             S.COMFY_DIR = tmp / "cf"
             assert post("/api/comfy/start", {})["started"] and spawned[0][0][0][1:] == ["main.py", "--port", str(urlparse(X.COMFY_URL).port or 8188)]
-            assert spawned[0][1]["start_new_session"] and not post("/api/comfy/start", {})["started"]  # still starting
+            detached = (spawned[0][1]["creationflags"] & 0x8 if S.sys.platform == "win32"  # DETACHED_PROCESS
+                        else spawned[0][1]["start_new_session"])
+            assert detached and not post("/api/comfy/start", {})["started"]  # still starting
             S.COMFY_PROC["p"] = None
             old, X.COMFY_URL = X.COMFY_URL, "http://gpu-box:8188"
             assert "not on this machine" in post("/api/comfy/start", {})["error"]

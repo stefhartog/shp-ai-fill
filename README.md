@@ -18,14 +18,17 @@ Choose the **connection** at the left of the bar:
 
 - **PhotoCraft** (default): Get Image takes the active PhotoCraft document (merged); Send Result
   grows its canvas and adds the generated area as one layer (one undo step).
-- **Standalone**: Get Image opens a local picture (in a plain browser, start AI Fill with `--dir` and
-  choose from the list); Send Result saves a numbered PNG beside it and never overwrites.
+- **Standalone**: Get Image opens a local picture (the desktop window shows a file dialog; in a plain
+  browser, start the web app with `--dir` and choose from the list); Send Result saves a numbered PNG
+  beside it and never overwrites.
 
 The choice is remembered. The PhotoCraft watch folder of earlier versions is gone.
 
 ## Requirements
 
-- Linux, Git, Python 3.13 and [uv](https://docs.astral.sh/uv/).
+- Windows 10/11 or Linux, Git, Python 3.13 and [uv](https://docs.astral.sh/uv/).
+- For the desktop window: the Microsoft Edge WebView2 Runtime on Windows (normally present); on
+  Linux the Qt libraries PySide6 needs (installed by `uv sync`; a desktop session is required).
 - ComfyUI in its **own** Python environment with a supported GPU, plus the models and custom
   nodes for the method you use. See [MODELS.md](MODELS.md). This project does not install
   ComfyUI or any model.
@@ -38,12 +41,41 @@ git clone https://github.com/stefhartog/shp-ai-fill.git "$HOME/shp-ai-fill"
 cd "$HOME/shp-ai-fill"
 uv python install 3.13
 uv sync --locked
-uv run --no-sync shp-ai-fill --dir "$HOME/Pictures" --comfy http://127.0.0.1:8188
+uv run --no-sync shp-ai-fill
 ```
 
-Open the local address printed at startup (default `http://127.0.0.1:8768`). AI Fill is a web
-app: there is no desktop window or tray icon. If ComfyUI is installed locally but not running,
-the page can start it.
+`shp-ai-fill` opens AI Fill in its own window with a tray icon (PhotoCraft and ComfyUI status,
+Show/Hide, Restart AI Fill…, Quit…). Closing the window keeps AI Fill running in the tray; Quit and
+Restart refuse while a generation runs. Starting it again brings the existing window forward.
+`--no-browser` starts (or reuses) the services without a window. If ComfyUI is installed locally but
+not running, the page can start it (Linux and Windows, including the portable build); it keeps
+running when AI Fill quits.
+
+Menu entries:
+
+- Windows: `uv run --no-sync python scripts/install_windows_shortcut.py` adds a Start Menu shortcut
+  (`--desktop` also on the desktop, `--dry-run` shows what it would write, `--remove` takes it away).
+- Linux: `uv run --no-sync python scripts/install_desktop.py` adds `~/.local/bin/shp-ai-fill`, a menu
+  entry, a desktop shortcut and the icon. Existing files are never overwritten.
+
+The window is backed by a small local supervisor (default `http://127.0.0.1:18770`) and the AI Fill
+server (`18768`). Both are configured in `launcher.json` in the config folder
+(`~/.config/shp-ai-fill`, Windows `%APPDATA%\shp-ai-fill`), which is created on first start:
+
+| Key | Meaning |
+| --- | --- |
+| `ports` | `{"fill": 18768}`, the AI Fill server port |
+| `shell_port` | supervisor port, `18770` |
+| `startup` | `{"fill": true}`, start AI Fill with the window |
+| `comfy` | optional ComfyUI address, e.g. `http://127.0.0.1:8188` |
+| `comfy_dir` | optional absolute ComfyUI folder, used to start it |
+| `photocraft` | optional saved PhotoCraft connection |
+
+Environment variables (below) take precedence over `comfy` and `comfy_dir`.
+
+The plain web app is still available: `uv run --no-sync shp-ai-fill-web --dir "$HOME/Pictures"
+--comfy http://127.0.0.1:8188` serves `http://127.0.0.1:8768` for a browser. `shp-photocraft-crop`
+and `shpcrop` are aliases of `shp-ai-fill-web` for this release.
 
 Settings, presets and results are stored in `~/.local/share/shp-ai-fill` (Windows:
 `%LOCALAPPDATA%\shp-ai-fill`), or `$AIFILL_DATA`. On first start, `shp-ai-fill` moves an existing

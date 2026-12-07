@@ -8,10 +8,18 @@ dependencies = [
     "numpy>=2.5.4",
     "pillow>=13.0.0",
     "opencv-contrib-python>=4.10",
+    "pywebview>=5.4",
+    "pystray>=0.19.5; sys_platform == 'win32'",
+    # Linux desktop host: pywebview's Qt backend (QtWebEngine) and the QSystemTrayIcon tray.
+    "pyside6>=6.8; sys_platform == 'linux'",
+    "qtpy>=2.4; sys_platform == 'linux'",
 ]
 
 [project.scripts]
-shp-ai-fill = "shp_ai_fill.app:main"
+# Desktop window + tray (supervisor and one AI Fill worker).
+shp-ai-fill = "shp_ai_fill.launcher:main"
+# The web UI alone, in a browser tab (development, or machines without the desktop runtime).
+shp-ai-fill-web = "shp_ai_fill.app:main"
 # Old command names, kept for one release; remove after the next tagged release.
 shp-photocraft-crop = "shp_ai_fill.app:main"
 shpcrop = "shp_ai_fill.app:main"

@@ -1,6 +1,6 @@
 # Transition plan: AI Fill as a standalone app
 
-Status: **Phases 1–2 done** (2026-12-07, branch `standalone-phase1-rename`); Phases 3–4 planned. Follows the route shp-portrait-tools took after the split
+Status: **Phases 1–3 done** (2026-12-07, branch `standalone-phase1-rename`); Phase 4 planned. Follows the route shp-portrait-tools took after the split
 (its `TRANSITION-install-and-split.md` and commits `76416e4..cacca64`), adapted to AI Fill.
 
 ## Decisions
@@ -50,7 +50,7 @@ The Python package is already `shp_ai_fill`.
   Send as one layer. Standalone: Get Image opens a local file (desktop picker; the `--dir` image list stays for a plain
   browser until the desktop host lands), result saved as a PNG beside the source. Editor routes refuse in Standalone.
 
-## Phase 3: Desktop host
+## Phase 3: Desktop host — done
 
 Copy from portrait-tools and adapt (about 2.3k lines there): `supervisor.py` (single worker = the AI Fill server),
 `launcher.py`, `desktop/host.py`, `windows_controller.py`, `qt_controller.py`, `icons.py`, `protocol.py`,
@@ -58,8 +58,8 @@ Copy from portrait-tools and adapt (about 2.3k lines there): `supervisor.py` (si
 (`pick_image`) in the page.
 
 AI Fill needs its own identity so both apps can run at once: AppUserModelID `SHP.AIFill`, single-instance names,
-window class, icon, and ports that do not collide with portrait-tools (18760/18765) — e.g. supervisor 18770, worker
-8768 as today. Tray: PhotoCraft status, ComfyUI status, "AI Fill – <status>", Show, Hide, Restart AI Fill…, Quit….
+window class, icon, and ports that do not collide with portrait-tools (18760/18765): supervisor 18770, worker 18768 (the plain web
+app `shp-ai-fill-web` keeps 8768). Tray: PhotoCraft status, ComfyUI status, "AI Fill – <status>", Show, Hide, Restart AI Fill…, Quit….
 Quit/restart refuse while a generation runs (`running()`), same drain semantics.
 
 Windows ComfyUI start (today Linux-only): find `venv\Scripts\python.exe` / `.venv\Scripts\python.exe` and the portable

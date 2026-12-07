@@ -4,14 +4,16 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-SHP AI Fill: a local web app (stdlib HTTP server + single HTML page) that does **Crop & Expand** (outpainting) and
+SHP AI Fill: a local app (stdlib HTTP server + single HTML page, shown in a desktop window or a browser) that does **Crop & Expand** (outpainting) and
 **Patch Fill** (inpainting) for portraits by driving the user's own external ComfyUI over HTTP/WebSocket. It can
 get/send documents from/to PhotoCraft. It was split out of `shp-portrait-tools` (see `PROVENANCE.md`) and is being made a standalone desktop app
-in phases (`TRANSITION-standalone.md`; Phases 1–2 done: rename; PhotoCraft/Standalone connection, watch folder removed).
+in phases (`TRANSITION-standalone.md`; Phases 1–3 done: rename; PhotoCraft/Standalone connection, watch folder
+removed; desktop window + tray. Phase 4, the installer, is next).
 
 Naming and compatibility rules:
-- Command `shp-ai-fill`; `shp-photocraft-crop`/`shpcrop` are aliases for one release. All three go through
-  `app.py`, which runs `migrate_legacy_data()` (old `shp-photocraft-tools/crop` → `shp-ai-fill`) **before** importing
+- Command `shp-ai-fill` is the desktop launcher (`launcher.py`); `shp-ai-fill-web` is the plain web app (`app.py`),
+  and `shp-photocraft-crop`/`shpcrop` are its aliases for one release. Both entry points run `migrate_legacy_data()`
+  (unless `AIFILL_DATA` is set; old `shp-photocraft-tools/crop` → `shp-ai-fill`), `app.py` **before** importing
   `server` (whose `DATA` is resolved at import). Never migrate at import time.
 - Read settings variables with `platform_paths.env("NAME")` (`AIFILL_NAME`, falling back to `SHPC_NAME`).
 - Never rename anything PhotoCraft relies on: the control folder (`photocraft_config_dir()`, still
@@ -20,11 +22,13 @@ Naming and compatibility rules:
 
 ## Commands
 
-Python 3.13, managed with uv. Dependencies: numpy, pillow, opencv only (no web framework, no pytest).
+Python 3.13, managed with uv. Dependencies: numpy, pillow, opencv, plus pywebview with pystray (Windows) or PySide6/qtpy (Linux) for the desktop
+window (no web framework, no pytest).
 
 ```sh
 uv sync --locked
-uv run --no-sync shp-ai-fill --dir "$HOME/Pictures" --comfy http://127.0.0.1:8188   # serves http://127.0.0.1:8768
+uv run --no-sync shp-ai-fill                                                        # desktop window + tray
+uv run --no-sync shp-ai-fill-web --dir "$HOME/Pictures" --comfy http://127.0.0.1:8188  # browser, http://127.0.0.1:8768
 uv run --no-sync python tests/run.py                                                        # full test suite
 ```
 
@@ -33,10 +37,20 @@ Always run tests through `tests/run.py`: it clears the user's `AIFILL_*`/`SHPC_*
 `test_expand.py` as a plain-assert script, then unittest-discovers `tests/test_*.py`. To run a subset, use the same
 env isolation, e.g. temporarily narrow the `pattern=` in `run.py`, or run `python tests/test_expand.py` alone. Tests
 use a stub ComfyUI (`StubComfy`/`stub_server` in `test_expand.py`, imported by other tests) and
-`tests/fake_photocraft.py`; no GPU, ComfyUI or models are needed.
+`tests/fake_photocraft.py`; no GPU, ComfyUI or models are needed. `test_launcher.py` starts a real supervisor and
+worker on free ports with `--no-browser`; desktop tests check the host logic without opening a window.
 
 ## Architecture
 
+- Desktop (copied from shp-portrait-tools and renamed; keep the identity distinct so both apps run at once:
+  AppUserModelID `SHP.AIFill`, ports 18768/18770 vs portrait-tools' 18760/18765):
+  `launcher.py` reads/creates `launcher.json` (config dir), starts or reuses `supervisor.py` (shell server on
+  `shell_port` + one worker, `python -m shp_ai_fill.server` on `ports.fill`, owner-token control, UI leases,
+  native-quit drain) and opens `desktop/` (pywebview `DesktopHost`; `windows_controller.py` WebView2 + pystray,
+  `qt_controller.py` on Linux). The page calls `window.top.pywebview.api.pick_image` for Standalone Get.
+  `launcher.service_environment()` passes `comfy`/`comfy_dir` and PhotoCraft settings to the worker; a set
+  environment variable always wins. ComfyUI is started outside the worker's Job Object (`popen_outside_job`) so it
+  outlives AI Fill.
 - `src/shp_ai_fill/server.py` — `ThreadingHTTPServer` on 127.0.0.1. POST JSON routes in the `ROUTES` dict; every
   route runs under a global `LOCK` except `NO_LOCK` (`/api/job`, `/api/cancel`, which must answer while a run is in
   progress). The connection (`photocraft` or `standalone`, `connection.json` in the data folder) gates the editor:
