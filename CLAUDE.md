@@ -65,7 +65,9 @@ worker on free ports with `--no-browser`; desktop tests check the host logic wit
   folder) gates the editor: in Standalone `bridge()` raises and `/api/pc/status` reports `code: "standalone"`.
   Photoshop (being built, `PLAN-photoshop.md`): the UXP panel in `plugins/photoshop/` (`shp.ai-fill.connector`, fixed
   to `localhost:18768`) pairs and polls `/api/photoshop/*` (`shared/photoshop.py` broker, copied from Portrait Tools);
-  `Handler.do_POST`/`do_GET` take those routes before `LOCK` and before owner work accounting. Single-user in-memory `STATE` (loaded image, PhotoCraft doc, current `Job`, worker thread). Generation runs
+  `Handler.do_POST`/`do_GET` take those routes before `LOCK` and before owner work accounting. Its `.ccx` (made with UXP
+  Developer Tool > Package) lives in `plugins/releases/<manifest version>/`; `test_photoshop` checks it matches the source,
+  so after a plugin change raise the manifest version and package again. Single-user in-memory `STATE` (loaded image, PhotoCraft doc, current `Job`, worker thread). Generation runs
   in a background thread; the page polls `/api/job`. Two modes (crop vs patch) keep separate settings/presets files
   (`mode_settings`, `mode_presets_path`) under `$AIFILL_DATA` (default `~/.local/share/shp-ai-fill`, or
   `%LOCALAPPDATA%\shp-ai-fill` on Windows — see `shared/platform_paths.py`).

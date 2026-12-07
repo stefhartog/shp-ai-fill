@@ -406,6 +406,24 @@ class PluginTests(unittest.TestCase):
             stem, suffix = icon["path"].rsplit(".", 1)
             self.assertTrue((PLUGIN / f"{stem}@2x.{suffix}").is_file(), icon["path"])
 
+    def test_package_for_the_manifest_version_matches_the_source(self):
+        """plugins/releases/<version>/ holds the .ccx made by UXP Developer Tool (Package) from plugins/photoshop:
+        after changing the plugin, raise its version and package it again."""
+        import zipfile
+        manifest = json.loads((PLUGIN / "manifest.json").read_text(encoding="utf-8"))
+        package = PLUGIN.parent / "releases" / manifest["version"] / f"{manifest['id']}_PS.ccx"
+        self.assertTrue(package.is_file(), f"package {package} is missing")
+        sources = {path.relative_to(PLUGIN).as_posix(): path.read_bytes()
+                   for path in PLUGIN.rglob("*") if path.is_file()}
+        with zipfile.ZipFile(package) as archive:
+            packed = {item.filename: archive.read(item) for item in archive.infolist() if not item.is_dir()}
+        self.assertEqual(sorted(packed), sorted(sources))
+        for name, data in packed.items():
+            if name != "manifest.json":
+                self.assertEqual(data, sources[name], name)
+        # The packaged manifest names its one host as an object instead of a list.
+        self.assertEqual(json.loads(packed["manifest.json"]), {**manifest, "host": manifest["host"][0]})
+
     def test_protocol_version_matches_the_server(self):
         source = (PLUGIN / "protocol.js").read_text(encoding="utf-8")
         self.assertIn(f"const VERSION = {PROTOCOL}, CHUNK = {CHUNK}", source.replace("2 * 1024 * 1024", str(CHUNK)))

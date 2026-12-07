@@ -1,6 +1,6 @@
 # Plan: a Photoshop connection for AI Fill
 
-Status: steps 1–3 (pairing, Get, Send) built on branch `photoshop-connector` and confirmed live in Photoshop. Next: step 4, packaging. Windows only, since Photoshop has no Linux version.
+Status: steps 1–3 confirmed live in Photoshop; step 4 packaged (`plugins/releases/0.3.0/`), waiting for an install check. Windows only, since Photoshop has no Linux version.
 
 ## Goal
 
@@ -77,7 +77,7 @@ One step at a time, each with its own commit and its own live check in Photoshop
    - Patch Fill sends with zero margins.
    - Live check: expand, crop, mixed, Patch Fill, and one Undo restoring the original.
 4. **Package and install**
-   - Build `shp.ai-fill.connector_PS.ccx` and keep it under `plugins/photoshop/releases/<version>/`.
+   - Build `shp.ai-fill.connector_PS.ccx` and keep it under `plugins/releases/<version>/` (outside the plugin folder, so a package never contains older packages); build it with UXP Developer Tool > Package.
    - Attach it to the GitHub release.
    - README: open the `.ccx` with Creative Cloud Desktop to install it.
    - The installer itself stays unchanged.

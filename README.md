@@ -19,6 +19,8 @@ ComfyUI setup check, About). Choose the **connection** in Settings & Info:
 
 - **PhotoCraft** (default): Get Image takes the active PhotoCraft document (merged); Send Result
   grows its canvas and adds the generated area as one layer (one undo step).
+- **Photoshop** (Windows): the same, through the AI Fill Connector panel in Photoshop; see
+  [Photoshop connection](#photoshop-connection-windows).
 - **Standalone**: Get Image opens a local picture (the desktop window shows a file dialog; in a plain
   browser, start the web app with `--dir` and choose from the list); Send Result saves a numbered PNG
   beside it and never overwrites.
@@ -33,7 +35,7 @@ The choice is remembered. The PhotoCraft watch folder of earlier versions is gon
 - ComfyUI in its **own** Python environment with a supported GPU, plus the models and custom
   nodes for the method you use. See [MODELS.md](MODELS.md). AI Fill does not install ComfyUI or
   any model.
-- Optional: PhotoCraft for Get/Send.
+- Optional: PhotoCraft, or Photoshop 28.0 or later on Windows, for Get/Send.
 
 ## Install
 
@@ -74,8 +76,30 @@ shortcut or launcher file it did not write.
 
 After the first start, open **Settings & Info** (it opens by itself while no method is ready): its
 ComfyUI card shows whether ComfyUI is reachable (with a button to start a local one), whether the
-seam node is loaded, which nodes or model files each method still lacks, and whether PhotoCraft is
-paired.
+seam node is loaded, which nodes or model files each method still lacks, and whether PhotoCraft or
+Photoshop is connected.
+
+## Photoshop connection (Windows)
+
+AI Fill talks to Photoshop through its own panel, **AI Fill Connector** (separate from Portrait Tools'
+Skin Tools Connector; both can be installed).
+
+1. Download `shp.ai-fill.connector_PS.ccx` from the
+   [latest release](https://github.com/stefhartog/shp-ai-fill/releases/latest) and open it: Creative Cloud
+   Desktop installs it into Photoshop. UXP Developer Tool is not needed.
+2. In Photoshop, open **Plugins > AI Fill Connector**.
+3. In AI Fill, choose **Settings & Info > Connection > Photoshop** and click **Create pairing code**. Enter
+   the code in the panel within 2 minutes and click **Pair with AI Fill**. This is needed once; the panel
+   reconnects by itself while it is loaded.
+
+**Get Image** reads the active document: Photoshop makes a temporary flattened copy, converts it to 8-bit
+sRGB and closes it again, so your document is not changed. Documents with transparent areas and 32-bit
+documents are refused. **Send Result** grows or crops the canvas and adds the generated area as the top
+layer, converted to the document's profile and bit depth, as one History step; it is refused when the
+document changed since Get Image, so Get Image again before each send.
+
+The panel only connects to AI Fill on its default port (18768, `ports.fill` in `launcher.json`). Forget
+pairing in Settings & Info removes the stored pairing.
 
 ## Run from a checkout
 

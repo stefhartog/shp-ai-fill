@@ -2,3 +2,5 @@
 comfyui/custom_nodes/** -text
 # The Linux installer runs as `curl ... | sh`: CRLF would break it.
 *.sh text eol=lf
+# The packaged Photoshop plugin is a zip archive.
+*.ccx binary
