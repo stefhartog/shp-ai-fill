@@ -1,6 +1,6 @@
 # Transition plan: AI Fill as a standalone app
 
-Status: **Phases 1–4 done** (2026-12-07, branch `standalone-phase1-rename`); the first release will be `v0.2.0` (in line with portrait-tools) and is not tagged yet. Follows the route shp-portrait-tools took after the split
+Status: **Phases 1–4 done** (2026-12-07); first release `v0.2.0` published the same day. Follows the route shp-portrait-tools took after the split
 (its `TRANSITION-install-and-split.md` and commits `76416e4..cacca64`), adapted to AI Fill.
 
 ## Decisions
@@ -66,7 +66,7 @@ Windows ComfyUI start (today Linux-only): find `venv\Scripts\python.exe` / `.ven
 build's `python_embeded\python.exe`; start it detached and outside the worker's Job Object
 (`popen_outside_job`, as portrait-tools does for PhotoCraft) so it survives AI Fill restarts.
 
-## Phase 4: One-command installer, first tagged release — done (tag pending)
+## Phase 4: One-command installer, first tagged release — done (v0.2.0)
 
 `install.ps1` / `install.sh` as release assets, installing that tag for the current user: WebView2 check on Windows,
 Qt runtime check on Linux, uv if missing, Python 3.13, `uv sync --locked`, `launcher.json`, Start Menu shortcut /

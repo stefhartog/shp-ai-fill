@@ -8,7 +8,7 @@ SHP AI Fill: a local app (stdlib HTTP server + single HTML page, shown in a desk
 **Patch Fill** (inpainting) for portraits by driving the user's own external ComfyUI over HTTP/WebSocket. It can
 get/send documents from/to PhotoCraft. It was split out of `shp-portrait-tools` (see `PROVENANCE.md`) and is being made a standalone desktop app
 in phases (`TRANSITION-standalone.md`; Phases 1–4 done: rename; PhotoCraft/Standalone connection, watch folder
-removed; desktop window + tray; one-command installer. The first release, v0.2.0, is not tagged yet).
+removed; desktop window + tray; one-command installer. First release: v0.2.0).
 
 Naming and compatibility rules:
 - Command `shp-ai-fill` is the desktop launcher (`launcher.py`); `shp-ai-fill-web` is the plain web app (`app.py`),
