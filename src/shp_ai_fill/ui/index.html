@@ -118,19 +118,24 @@
   <h1>Settings &amp; Info</h1>
   <section class="settings-card"><h2>Appearance</h2><div id="themeSettings"></div></section>
   <section class="settings-card"><h2>Connection</h2>
-    <div class="row"><label for="xConnection">connection</label><select id="xConnection" title="Where pictures come from and where results go."><option value="photocraft">PhotoCraft</option><option value="standalone">Standalone</option></select></div>
+    <div class="row"><label for="xConnection">connection</label><select id="xConnection" title="Where pictures come from and where results go."><option value="photocraft">PhotoCraft</option><option value="photoshop" hidden>Photoshop</option><option value="standalone">Standalone</option></select></div>
     <p id="xConnectionNote"></p>
+    <div id="xPhotoshopPairing" hidden>
+      <div class="setup-actions"><button id="xPhotoshopPair" title="Show a one-time code (valid 2 minutes) to enter in the AI Fill Connector panel in Photoshop.">Create pairing code</button><button id="xPhotoshopRevoke" title="Forget the stored pairing. The panel must be paired again before it can connect.">Forget pairing</button></div>
+      <p class="hint" id="xPhotoshopCode" role="status"></p>
+      <p>Install the AI Fill Connector in Photoshop 28.0 or later, open it from the Plugins menu and enter the code there. Pairing is needed once; keep the panel loaded while you use AI Fill. It connects to port 18768, so keep the AI Fill port at its default.</p>
+    </div>
   </section>
   <section class="settings-card" id="xSetup"><h2>ComfyUI and models <span id="xSetupSummary"></span></h2>
     <ul id="xSetupList"></ul>
-    <div class="setup-actions"><button id="xSetupStart" hidden title="Start the local ComfyUI in the background. It keeps running when AI Fill quits.">Start ComfyUI</button><button id="xSetupRecheck" title="Ask ComfyUI and PhotoCraft again.">Check again</button></div>
+    <div class="setup-actions"><button id="xSetupStart" hidden title="Start the local ComfyUI in the background. It keeps running when AI Fill quits.">Start ComfyUI</button><button id="xSetupRecheck" title="Ask ComfyUI and the connection again.">Check again</button></div>
     <p class="hint" id="xSetupNote" role="status"></p>
     <p>MODELS.md lists the custom nodes and model files each method needs. The address and folder come from launcher.json (comfy, comfy_dir) or AIFILL_COMFY / AIFILL_COMFY_DIR.</p>
   </section>
   <section class="settings-card"><h2>About</h2>
     <dl id="aboutFacts"></dl>
     <p><strong>SHP AI Fill</strong> provides Crop &amp; Expand (outpainting) and Patch Fill (inpainting) for portraits through your own ComfyUI. It was split out of SHP Portrait Tools.</p>
-    <p>Generation runs in your local ComfyUI; pictures are not sent anywhere else. PhotoCraft integration is optional.</p>
+    <p>Generation runs in your local ComfyUI; pictures are not sent anywhere else. PhotoCraft and Photoshop integration is optional.</p>
     <p>Theme is saved in this browser. Crop &amp; Expand and Patch Fill keep their own settings and presets in the data folder.</p>
   </section>
 </section>
@@ -360,7 +365,7 @@ function xButtons() {
   document.querySelectorAll('#xRatios button[data-i]').forEach(b => b.classList.toggle('on', !X.free && b.dataset.i === String(BASE_RATIOS.findIndex(r => r[0]===X.ratio[0] && r[1]===X.ratio[1])))); $('xFree').classList.toggle('on', X.free);
   document.querySelectorAll('#xRatios button[data-i]').forEach(b => { const [a,c] = BASE_RATIOS[+b.dataset.i]; b.textContent = X.land || a === c ? `${a}:${c}` : `${c}:${a}`; });
   $('xSend').disabled = !(X.hasResult && X.sourceKind) || blocked;
-  $('xGet').disabled = blocked; $('xFiles').disabled = blocked; $('xConnection').disabled = blocked; document.querySelectorAll('#xVariations button').forEach(e => e.disabled = blocked); document.querySelectorAll('#xAdv input,#xAdv select').forEach(e => e.disabled = blocked);
+  $('xGet').disabled = blocked; $('xFiles').disabled = blocked; $('xConnection').disabled = blocked; $('xPhotoshopPair').disabled = blocked; $('xPhotoshopRevoke').disabled = blocked; document.querySelectorAll('#xVariations button').forEach(e => e.disabled = blocked); document.querySelectorAll('#xAdv input,#xAdv select').forEach(e => e.disabled = blocked);
   document.querySelectorAll('#xRatios button,#xPrompt').forEach(e=>e.disabled=blocked);
   $('xFreeMemory').disabled = blocked;
   if ($('smethod')) $('smethod').disabled = blocked || X.mode==='patch';
@@ -595,7 +600,7 @@ async function xPick(i, announce = true) {
     if (request !== X.pickRequest) return;
     X.sel = i; X.resEl = el; X.hasResult = true; xTab('result'); xRefresh(false);
     if (!X.running && announce) {
-      const n = X.vars.length; setStatus(n > 1 ? `Result ${i + 1} of ${n} selected: Send Result uses this one.` : X.sourceKind === 'local' ? 'Generated. Use Send Result to save beside the source.' : 'Generated. Use Send Result to send it to PhotoCraft.', false, true);
+      const n = X.vars.length; setStatus(n > 1 ? `Result ${i + 1} of ${n} selected: Send Result uses this one.` : X.sourceKind === 'local' ? 'Generated. Use Send Result to save beside the source.' : `Generated. Use Send Result to send it to ${editorName(X.sourceKind)}.`, false, true);
     }
   };
   el.onerror = () => { if (request === X.pickRequest) setStatus('Could not load the generated preview. Select its result tab to retry.', true); };
@@ -619,8 +624,8 @@ async function xGet() {
       return;
     }
     const connection = await api('/api/pc/status', {});
-    if (!connection.connected) throw new Error(connection.message || 'PhotoCraft is not connected.');
-    setStatus('Getting the picture from PhotoCraft...');
+    if (!connection.connected) throw new Error(connection.message || `${editorName(X.connection)} is not connected.`);
+    setStatus(`Getting the picture from ${editorName(X.connection)}...`);
     xLoaded(await api('/api/fetch', {}));
   } catch (e) { setStatus(e.message, true); }
   finally { xTransferBusy(false); }
@@ -634,10 +639,11 @@ function desktopPicker() {
   } catch (e) { return null; }
 }
 function xTransferBusy(value) { X.transferring = value; setBusy(value); xButtons(); xInfo(); }
+function editorName(kind) { return kind === 'photoshop' ? 'Photoshop' : 'PhotoCraft'; }
 function xTransferTitles() {
-  $('xGet').title = X.connection === 'standalone' ? 'Open a local picture.' : 'Get the active PhotoCraft document (merged).';
+  $('xGet').title = X.connection === 'standalone' ? 'Open a local picture.' : `Get the active ${editorName(X.connection)} document (merged).`;
   $('xFiles').hidden = X.connection !== 'standalone' || $('xFiles').options.length === 0;
-  $('xSend').title = X.sourceKind === 'local' ? 'Save the selected full-resolution result as a numbered PNG beside the source; never overwrite.' : 'Send the selected generated layer to PhotoCraft; only expansion results resize its canvas.';
+  $('xSend').title = X.sourceKind === 'local' ? 'Save the selected full-resolution result as a numbered PNG beside the source; never overwrite.' : `Send the selected generated layer to ${editorName(X.sourceKind)}; only expansion results resize its canvas.`;
 }
 async function xRun() {
   if (X.running || busy || X.settingsSaving || X.modeLoading || !X.img) return;
@@ -674,7 +680,7 @@ $('xRun').onclick = async () => {
 $('xGet').onclick = xGet;
 async function xSend() {
   if (X.running || busy || !X.hasResult) return;
-  xTransferBusy(true); setStatus(X.sourceKind === 'local' ? 'Saving selected result beside source...' : 'Sending the selected result to PhotoCraft...');
+  xTransferBusy(true); setStatus(X.sourceKind === 'local' ? 'Saving selected result beside source...' : `Sending the selected result to ${editorName(X.sourceKind)}...`);
   try {
     const r = await api('/api/send-result', {seq:X.seq});
     setBusy(false);
@@ -709,20 +715,41 @@ async function loadList() {
 }
 const CONNECTION_NOTES = {
   photocraft: 'PhotoCraft: Get Image takes the active PhotoCraft document (merged); Send Result grows its canvas and adds the generated area as one layer, in one undo step.',
+  photoshop: 'Photoshop (Windows): Get Image and Send Result go through the AI Fill Connector panel in Photoshop. Get and Send are not built yet; pairing is.',
   standalone: 'Standalone: Get Image opens a local picture; Send Result saves a numbered PNG beside it and never overwrites.'};
 function connectionNote(error) { $('xConnectionNote').textContent = error || CONNECTION_NOTES[X.connection] || ''; }
+function showConnection(r) {
+  X.connection = r.connection; $('xConnection').value = X.connection;
+  $('xConnection').querySelector('option[value="photoshop"]').hidden = !r.photoshop_available && X.connection !== 'photoshop';
+  $('xPhotoshopPairing').hidden = X.connection !== 'photoshop';
+}
 async function loadConnection() {
-  X.connection = (await api('/api/connection', {})).connection; $('xConnection').value = X.connection; xTransferTitles(); connectionNote();
+  showConnection(await api('/api/connection', {})); xTransferTitles(); connectionNote();
 }
 $('xConnection').onchange = async () => {
   const selected = $('xConnection').value;
   if (X.running || busy) { $('xConnection').value = X.connection; connectionNote('Finish or cancel the running generation first.'); return; }
   try {
-    X.connection = (await api('/api/connection', {connection: selected})).connection;
-    if (X.sourceKind === 'photocraft') X.sourceKind = null;
+    showConnection(await api('/api/connection', {connection: selected}));
+    if (X.sourceKind === 'photocraft' || X.sourceKind === 'photoshop') X.sourceKind = null;
     connectionNote();
   } catch (e) { $('xConnection').value = X.connection; connectionNote(e.message); }
   xTransferTitles(); xButtons(); loadSetup();
+};
+$('xPhotoshopPair').onclick = async () => {
+  try {
+    const r = await api('/api/connection/pair', {});
+    $('xPhotoshopCode').textContent = `Enter in the AI Fill Connector panel: ${r.code} (valid for ${r.expires_seconds} s)`;
+    clearTimeout(X.pairTimer); X.pairTimer = setTimeout(() => { $('xPhotoshopCode').textContent = ''; }, r.expires_seconds * 1000);
+  } catch (e) { $('xPhotoshopCode').textContent = e.message; }
+};
+$('xPhotoshopRevoke').onclick = async () => {
+  try {
+    await api('/api/connection/revoke', {});
+    clearTimeout(X.pairTimer); $('xPhotoshopCode').textContent = 'Pairing forgotten. Pair again to reconnect the panel.';
+    if (X.sourceKind === 'photoshop') { X.sourceKind = null; xTransferTitles(); xButtons(); }
+    loadSetup();
+  } catch (e) { $('xPhotoshopCode').textContent = e.message; }
 };
 
 const SETKEYS = ['guidance','steps','megapixels','feathering','unet','upscale','lora','seam_correction'];
@@ -808,9 +835,8 @@ async function loadSetup() {
     : 'Not running here, and no ComfyUI to start in ' + c.folder + '. Start ComfyUI yourself, or set comfy / comfy_dir in launcher.json.'));
   if (c.reachable) items.push(setupItem(r.node, 'Seam colour node', r.node ? '' : 'Copy comfyui/custom_nodes/seam-color-correct into ComfyUI’s custom_nodes (the installer can do it) and restart ComfyUI.'));
   r.methods.forEach(m => items.push(setupItem(m.ok, m.label, m.ok ? '' : c.reachable ? m.message + ' (see MODELS.md)' : c.busy ? 'ComfyUI is not responding' : 'Waiting for ComfyUI')));
-  items.push(r.connection === 'photocraft'
-    ? setupItem(r.photocraft.connected, 'PhotoCraft', r.photocraft.connected ? '' : r.photocraft.message)
-    : setupItem(true, 'Standalone', 'No PhotoCraft needed.'));
+  items.push(r.connection === 'standalone' ? setupItem(true, 'Standalone', 'No PhotoCraft or Photoshop needed.')
+    : setupItem(r.photocraft.connected, editorName(r.connection), r.photocraft.connected ? '' : r.photocraft.message));
   list.replaceChildren(...items);
   $('aboutFacts').replaceChildren(...[['Version', r.app.version], ['Data folder', r.app.data], ['ComfyUI', c.url],
     ['ComfyUI folder', c.folder]].flatMap(([k, v]) => { const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = k; dd.textContent = v; return [dt, dd]; }));

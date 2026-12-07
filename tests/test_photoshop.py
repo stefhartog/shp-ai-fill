@@ -1,0 +1,305 @@
+"""Photoshop connection, step 1: pairing broker, server wiring and the plugin's fixed address.
+
+Host-free: never connects to desktop Photoshop. The broker tests are copied from shp-portrait-tools.
+"""
+
+from concurrent.futures import ThreadPoolExecutor
+import http.client
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import re
+import tempfile
+import threading
+import time
+import unittest
+from unittest.mock import patch
+
+from shp_ai_fill import launcher as L
+from shp_ai_fill import server as C
+from shp_ai_fill.shared.photocraft import ControlError
+from shp_ai_fill.shared.photoshop import Broker, CHUNK, CredentialStore, PROTOCOL, handle_http
+
+PLUGIN = Path(__file__).resolve().parents[1] / "plugins" / "photoshop"
+
+
+class MemoryStore:
+    def __init__(self):
+        self.value = None
+
+    def load(self):
+        return self.value
+
+    def save(self, value):
+        self.value = value
+
+    def clear(self):
+        self.value = None
+
+
+def paired(**kwargs):
+    broker = Broker(MemoryStore(), **kwargs)
+    token = broker.pair(broker.pairing_code()["code"])["token"]
+    broker.hello("test-session", PROTOCOL)
+    return broker, token
+
+
+def poll(test, broker):
+    end = time.monotonic() + 2
+    while time.monotonic() < end:
+        result = broker.poll()
+        if result:
+            return result
+        time.sleep(.002)
+    test.fail("No Photoshop command was queued")
+
+
+class BrokerTests(unittest.TestCase):
+    def test_pairing_expires_is_rate_limited_and_revoke_invalidates(self):
+        clock = [0]
+        broker, token = paired(clock=lambda: clock[0])
+        self.assertTrue(broker.authorize("Bearer " + token))
+        code = broker.pairing_code()["code"]
+        clock[0] = 121
+        with self.assertRaisesRegex(ValueError, "fresh pairing"):
+            broker.pair(code)
+        code = broker.pairing_code()["code"]
+        for _ in range(5):
+            with self.assertRaisesRegex(ValueError, "Incorrect"):
+                broker.pair("wrong")
+        with self.assertRaisesRegex(ValueError, "fresh pairing"):
+            broker.pair(code)
+        broker.revoke()
+        self.assertFalse(broker.authorize("Bearer " + token))
+        self.assertIsNone(broker.session)
+        self.assertIsNone(broker.store.value)
+
+    def test_bounded_ordered_upload_and_no_replay_after_delivery(self):
+        broker, _ = paired(timeout=2)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(broker.execute, "capture", {},
+                                 finish=lambda job, result: job.blob("pixels").read_bytes())
+            command = poll(self, broker)
+            self.assertIsNone(broker.poll())
+            rid = command["request"]
+            with self.assertRaisesRegex(ControlError, "already"):
+                broker.execute("capture", {})
+            broker.upload(rid, "pixels", 0, b"abc")
+            for name, offset, data in (("../outside", 0, b"x"), ("pixels", 0, b"x"),
+                                       ("pixels", 3, b"x" * (CHUNK + 1))):
+                with self.assertRaises(ValueError):
+                    broker.upload(rid, name, offset, data)
+            broker.upload(rid, "pixels", 3, b"def")
+            broker.reply(rid, {"result": {}})
+            self.assertEqual(future.result(), b"abcdef")
+        self.assertEqual(broker.request_status(rid)["state"], "completed")
+        self.assertIsNone(broker.poll())
+        with self.assertRaises(ValueError):
+            broker.reply(rid, {"result": {}})
+
+    def test_timeout_and_session_restart_are_uncertain_not_requeued(self):
+        broker, _ = paired(timeout=.03)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(broker.execute, "status", {})
+            rid = poll(self, broker)["request"]
+            with self.assertRaisesRegex(ControlError, "NOT replayed"):
+                future.result()
+        self.assertEqual(broker.request_status(rid)["state"], "uncertain")
+        self.assertIsNone(broker.poll())
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(broker.execute, "capture", {})
+            poll(self, broker)
+            broker.hello("new-session", PROTOCOL)
+            with self.assertRaisesRegex(ControlError, "restarted"):
+                future.result()
+
+    def test_http_rejects_browser_origin_bad_host_and_missing_auth(self):
+        broker, token = paired()
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def send(self, code, body, content_type):
+                self.send_response(code)
+                self.send_header("Content-Type", content_type)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self):
+                handle_http(self, broker)
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            def get(connect_host="127.0.0.1", **headers):
+                connection = http.client.HTTPConnection(connect_host, server.server_port, timeout=2)
+                try:
+                    connection.request("GET", "/api/photoshop/poll", headers=headers)
+                    response = connection.getresponse()
+                    return response.status, response.read()
+                finally:
+                    connection.close()
+
+            headers = {"Authorization": "Bearer " + token, "X-SHP-Session": "test-session"}
+            self.assertEqual(get()[0], 401)
+            self.assertEqual(get(**headers, Origin="http://evil.example")[0], 403)
+            self.assertEqual(get(**headers, Host="evil.example")[0], 403)
+            self.assertEqual(get(**headers, Host=f"localhost.evil.example:{server.server_port}")[0], 403)
+            self.assertEqual(get(**headers, Host=f"localhost:{server.server_port}"), (200, b"null"))
+            self.assertEqual(get(Authorization="Bearer " + token)[0], 400)
+            self.assertEqual(get(**headers), (200, b"null"))
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join()
+
+    @unittest.skipUnless(os.name == "nt", "Windows DPAPI")
+    def test_dpapi_credential_is_encrypted_and_user_round_trips(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = CredentialStore(Path(directory) / "credential")
+            token = "secret-token-test"
+            store.save(token)
+            self.assertNotIn(token.encode(), store.path.read_bytes())
+            self.assertEqual(store.load(), token)
+            store.path.write_bytes(b"corrupt")
+            with self.assertRaises(ControlError):
+                store.load()
+            store.clear()
+            self.assertIsNone(store.load())
+
+
+class ServerTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.broker, self.token = paired(timeout=2)
+        for target, value in (("CONNECTION_FILE", Path(temp.name) / "connection.json"),
+                              ("PHOTOSHOP_AVAILABLE", True),
+                              ("PHOTOSHOP", {"broker": self.broker}),
+                              ("STATE", {"img": None, "seq": 0, "job": C.X.Job(), "thread": None, "imgs": {}})):
+            patcher = patch.object(C, target, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        C.api_connection({"connection": "photoshop"})
+
+    def serve(self):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), C.Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+
+        def stop():
+            server.shutdown()
+            server.server_close()
+            thread.join()
+        self.addCleanup(stop)
+        return server
+
+    def request(self, server, method, route, value=None, headers=None):
+        connection = http.client.HTTPConnection(*server.server_address, timeout=3)
+        try:
+            body = json.dumps(value).encode() if value is not None else None
+            connection.request(method, route, body, headers or {})
+            response = connection.getresponse()
+            return response.status, json.loads(response.read())
+        finally:
+            connection.close()
+
+    def test_pairing_routes_need_the_page_and_revoke_forgets_the_panel(self):
+        server = self.serve()
+        origin = f"http://127.0.0.1:{server.server_port}"
+        self.assertEqual(self.request(server, "POST", "/api/connection/pair", {},
+                                      {"Content-Type": "application/json"})[0], 403)
+        code, result = self.request(server, "POST", "/api/connection/pair", {},
+                                    {"Content-Type": "application/json", "Origin": origin})
+        self.assertEqual(code, 200)
+        self.assertEqual(result["expires_seconds"], 120)
+        C.STATE.update(doc={"name": "ps"}, source_kind="photoshop")
+        code, result = self.request(server, "POST", "/api/connection/revoke", {},
+                                    {"Content-Type": "application/json", "Origin": origin})
+        self.assertEqual((code, result), (200, {"revoked": True}))
+        self.assertFalse(self.broker.authorize("Bearer " + self.token))
+        self.assertIsNone(C.STATE["source_kind"])
+        with patch.object(C, "PHOTOSHOP_AVAILABLE", False), self.assertRaisesRegex(ValueError, "only available"):
+            C.api_photoshop_pair({})
+
+    def test_status_round_trip_while_the_page_request_holds_the_lock(self):
+        server = self.serve()
+        headers = {"Authorization": "Bearer " + self.token, "X-SHP-Session": "test-session"}
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(self.request, server, "POST", "/api/pc/status", {},
+                                 {"Content-Type": "application/json"})
+            deadline, job = time.monotonic() + 2, None
+            while job is None and time.monotonic() < deadline:
+                code, job = self.request(server, "GET", "/api/photoshop/poll", headers=headers)
+                self.assertEqual(code, 200)
+                if job is None:
+                    time.sleep(.002)
+            self.assertEqual(job["kind"], "status")
+            self.assertTrue(C.LOCK.locked())
+            doc = {"index": 3, "name": "Portrait.psd", "width": 40, "height": 30}
+            code, reply = self.request(server, "POST", "/api/photoshop/reply",
+                                       {"request": job["request"], "value": {"result": {"doc": doc}}},
+                                       {**headers, "Content-Type": "application/json"})
+            self.assertEqual((code, reply["accepted"]), (200, True))
+            self.assertEqual(future.result(), (200, {"connected": True, "doc": doc}))
+
+    def test_panel_requests_are_not_user_work(self):
+        class Owner:
+            def work(self, path):
+                raise AssertionError(f"{path} was counted as work")
+        server = self.serve()
+        server.owner = Owner()
+        headers = {"Authorization": "Bearer " + self.token, "X-SHP-Session": "test-session",
+                   "Content-Type": "application/json"}
+        code, result = self.request(server, "POST", "/api/photoshop/hello",
+                                    {"session": "test-session", "protocol": PROTOCOL, "capabilities": []}, headers)
+        self.assertEqual(code, 200)
+        self.assertEqual(result["protocol"], PROTOCOL)
+
+    def test_disconnected_panel_is_reported_without_sending_a_command(self):
+        self.broker.last_seen = -100
+        with patch.object(self.broker, "execute", side_effect=AssertionError("no command expected")):
+            status = C.api_pc_status({})
+            setup = C.setup_photocraft()
+        self.assertFalse(status["connected"])
+        self.assertIn("AI Fill Connector", status["message"])
+        self.assertFalse(setup["connected"])
+        self.assertIn("pair it", setup["message"])
+
+    def test_get_and_send_are_refused_until_built(self):
+        with self.assertRaisesRegex(ValueError, "not built yet"):
+            C.api_fetch({})
+
+
+class PluginTests(unittest.TestCase):
+    def test_plugin_talks_only_to_ai_fill_default_port(self):
+        manifest = json.loads((PLUGIN / "manifest.json").read_text(encoding="utf-8"))
+        source = (PLUGIN / "main.js").read_text(encoding="utf-8")
+        base = re.search(r'const BASE = "([^"]+)";', source).group(1)
+        self.assertEqual(base, f"http://localhost:{L.DEFAULT_PORTS[L.MODULE]}/api/photoshop/")
+        self.assertEqual(manifest["requiredPermissions"]["network"]["domains"],
+                         [f"http://localhost:{L.DEFAULT_PORTS[L.MODULE]}"])
+        self.assertEqual(manifest["id"], "shp.ai-fill.connector")  # not Portrait Tools' shp.skin-tools.connector
+
+    def test_panel_entrypoint_and_files_match(self):
+        manifest = json.loads((PLUGIN / "manifest.json").read_text(encoding="utf-8"))
+        source = (PLUGIN / "main.js").read_text(encoding="utf-8")
+        entry = manifest["entrypoints"][0]["id"]
+        self.assertIn(f"panels: {{{entry}: {{", source)
+        self.assertTrue((PLUGIN / manifest["main"]).is_file())
+        for icon in manifest["icons"] + manifest["entrypoints"][0]["icons"]:
+            self.assertTrue((PLUGIN / icon["path"]).is_file(), icon["path"])
+            stem, suffix = icon["path"].rsplit(".", 1)
+            self.assertTrue((PLUGIN / f"{stem}@2x.{suffix}").is_file(), icon["path"])
+
+    def test_protocol_version_matches_the_server(self):
+        source = (PLUGIN / "protocol.js").read_text(encoding="utf-8")
+        self.assertIn(f"const VERSION = {PROTOCOL}, CHUNK = {CHUNK}", source.replace("2 * 1024 * 1024", str(CHUNK)))
+
+
+if __name__ == "__main__":
+    unittest.main()

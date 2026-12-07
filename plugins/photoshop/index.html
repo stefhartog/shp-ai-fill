@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><style>
+body { margin: 0; height: 100vh; color: #ddd; background: #292929; font: 13px sans-serif; }
+#scroll { height: 100%; overflow-y: auto; }
+#content { padding: 10px; }
+h3, p { margin: 6px 0; }
+button, input { margin: 3px 0; padding: 6px; width: 95%; }
+#status { white-space: pre-wrap; }
+</style></head>
+<body>
+<div id="scroll"><div id="content">
+<h3>AI Fill Connector</h3>
+<p id="status" role="status">Checking for a saved AI Fill pairing...</p>
+<p>Start AI Fill normally. This panel resumes a saved pairing by itself and keeps retrying while AI Fill is closed.
+First time: in AI Fill choose Settings &amp; Info &gt; Connection &gt; Photoshop, click Create pairing code, and enter the code here.</p>
+<input id="code" type="password" placeholder="One-time code from AI Fill">
+<button id="pair">Pair with AI Fill</button>
+<button id="connect">Connect / resume</button>
+<button id="disconnect">Disconnect</button>
+<p>Disconnect only stops this panel; to remove the pairing, use Forget pairing in AI Fill.
+AI Fill must run on its default port (18768).</p>
+</div></div>
+<script src="main.js"></script>
+</body>
+</html>

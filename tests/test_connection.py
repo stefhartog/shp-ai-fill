@@ -1,4 +1,4 @@
-"""Connection choice: PhotoCraft (Get/Send through the editor) or Standalone (local files only)."""
+"""Connection choice: PhotoCraft or Photoshop (Get/Send through the editor) or Standalone (local files only)."""
 
 import json
 import tempfile
@@ -27,12 +27,17 @@ class ConnectionTests(unittest.TestCase):
             self.addCleanup(patcher.stop)
 
     def test_defaults_to_photocraft_and_persists_choice(self):
-        self.assertEqual(C.api_connection({}), {"connection": "photocraft"})
-        self.assertEqual(C.api_connection({"connection": "standalone"}), {"connection": "standalone"})
+        self.assertEqual(C.api_connection({})["connection"], "photocraft")
+        self.assertEqual(C.api_connection({"connection": "standalone"})["connection"], "standalone")
         self.assertEqual(json.loads(C.CONNECTION_FILE.read_text()), {"connection": "standalone"})
-        self.assertEqual(C.api_connection({}), {"connection": "standalone"})
-        with self.assertRaisesRegex(ValueError, "photocraft or standalone"):
-            C.api_connection({"connection": "photoshop"})
+        self.assertEqual(C.api_connection({})["connection"], "standalone")
+        with self.assertRaisesRegex(ValueError, "photocraft, photoshop or standalone"):
+            C.api_connection({"connection": "lightroom"})
+        with patch.object(C, "PHOTOSHOP_AVAILABLE", False):
+            self.assertFalse(C.api_connection({})["photoshop_available"])
+            with self.assertRaisesRegex(ValueError, "only available on Windows"):
+                C.api_connection({"connection": "photoshop"})
+        self.assertEqual(C.connection(), "standalone")
         C.CONNECTION_FILE.write_text("not json")
         self.assertEqual(C.connection(), "photocraft")
 
@@ -90,7 +95,7 @@ class ConnectionTests(unittest.TestCase):
             self.assertFalse(C.CONNECTION_FILE.exists())
             with urlopen(Request(base + "/api/connection", body, {"Content-Type": "application/json",
                                                                   "Origin": base}), timeout=5) as response:
-                self.assertEqual(json.load(response), {"connection": "standalone"})
+                self.assertEqual(json.load(response)["connection"], "standalone")
         finally:
             server.shutdown()
             server.server_close()

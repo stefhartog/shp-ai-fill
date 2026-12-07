@@ -3,9 +3,10 @@
 Run: uv run shp-ai-fill [--port 8768] [--comfy URL] [--dir pictures ...]
 Then open http://127.0.0.1:8768. The server only listens on 127.0.0.1.
 
-The connection (PhotoCraft or Standalone, saved in $AIFILL_DATA/connection.json) decides where pictures come from.
-PhotoCraft: Get Image takes the active document (merged); Send Result grows that document's canvas and adds the
-generated area as one layer (one undo step). Standalone: Get Image opens a local file (desktop file chooser, or the
+The connection (PhotoCraft, Photoshop or Standalone, saved in $AIFILL_DATA/connection.json) decides where pictures
+come from. PhotoCraft: Get Image takes the active document (merged); Send Result grows that document's canvas and adds
+the generated area as one layer (one undo step). Photoshop (Windows): the paired "AI Fill Connector" panel talks to
+this server's /api/photoshop/ routes (shared/photoshop.py); Get and Send through it are not built yet. Standalone: Get Image opens a local file (desktop file chooser, or the
 --dir folders in a plain browser); Send Result saves a numbered PNG beside it.
 """
 import argparse
@@ -26,6 +27,7 @@ from shp_ai_fill.shared.ui import stylesheet, theme_script
 from shp_ai_fill.shared.health import identity
 from shp_ai_fill.shared.lifecycle import BrowserHandler, BrowserServer, script
 from shp_ai_fill.shared.local_output import write_local_result
+from shp_ai_fill.shared.photoshop import Broker as PhotoshopBroker, CredentialStore, handle_http as photoshop_http
 from shp_ai_fill.shared.platform_paths import data_folder, env
 
 from . import comfy_process
@@ -37,11 +39,13 @@ DATA = data_folder()
 SETTINGS_FILE = DATA / "settings.json"
 PRESETS_FILE = DATA / "presets.json"
 CONNECTION_FILE = DATA / "connection.json"
-CONNECTIONS = ("photocraft", "standalone")
+CONNECTIONS = ("photocraft", "photoshop", "standalone")
+PHOTOSHOP_AVAILABLE = sys.platform == "win32"  # Photoshop and its DPAPI pairing store are Windows-only here
 IMG_EXT = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp"}
 LOCK = threading.Lock()
 DIRS = []
 BRIDGE = {"b": None}
+PHOTOSHOP = {"broker": None}
 STATE = {"img": None, "name": None, "doc": None, "job": X.Job(), "thread": None, "seq": 0, "imgs": {}}
 PATCH_KEYS = ({key for key in X.DEFAULTS if key.startswith("fill_")} - {"fill_clip_device"}) | {"prompt", "patch_context"}
 PATCH_DEFAULTS = {**X.DEFAULTS, **X.PATCH_DEFAULTS, "method": "flux1_fill"}
@@ -116,12 +120,14 @@ def connection():
 
 
 def api_connection(req):
-    """Read or choose the connection. Changing it drops the PhotoCraft binding of the loaded picture."""
+    """Read or choose the connection. Changing it drops the editor binding of the loaded picture."""
     if "connection" not in req:
-        return {"connection": connection()}
+        return {"connection": connection(), "photoshop_available": PHOTOSHOP_AVAILABLE}
     selected = req["connection"]
     if selected not in CONNECTIONS:
-        raise ValueError("connection must be photocraft or standalone")
+        raise ValueError("connection must be photocraft, photoshop or standalone")
+    if selected == "photoshop" and not PHOTOSHOP_AVAILABLE:
+        raise ValueError("the Photoshop connection is only available on Windows")
     if running():
         raise ValueError("wait for the running generation to finish or cancel it")
     if selected != connection():
@@ -129,14 +135,48 @@ def api_connection(req):
         tmp = CONNECTION_FILE.with_suffix(".tmp")
         tmp.write_text(json.dumps({"connection": selected}), encoding="utf-8")
         tmp.replace(CONNECTION_FILE)
-        if STATE.get("source_kind") == "photocraft":
+        if STATE.get("source_kind") in ("photocraft", "photoshop"):
             STATE.update(doc=None, source_kind=None)
-    return {"connection": selected}
+    return {"connection": selected, "photoshop_available": PHOTOSHOP_AVAILABLE}
+
+
+def photoshop_broker():
+    """The pairing and job queue for the Photoshop panel; its token is kept DPAPI-protected in the data folder."""
+    if PHOTOSHOP["broker"] is None:
+        PHOTOSHOP["broker"] = PhotoshopBroker(CredentialStore(DATA / "photoshop" / "credential.dpapi"))
+    return PHOTOSHOP["broker"]
+
+
+def api_photoshop_pair(req):
+    """A one-time code (2 minutes) to type into the AI Fill Connector panel."""
+    if not PHOTOSHOP_AVAILABLE:
+        raise ValueError("the Photoshop connection is only available on Windows")
+    return photoshop_broker().pairing_code()
+
+
+def api_photoshop_revoke(req):
+    if STATE.get("source_kind") == "photoshop":
+        STATE.update(doc=None, source_kind=None)
+    return photoshop_broker().revoke()
+
+
+def photoshop_status():
+    broker = photoshop_broker()
+    if not broker.connected():
+        return {"connected": False, "code": "photoshop",
+                "message": "Open the AI Fill Connector panel in Photoshop and pair it with AI Fill."}
+    try:
+        result = broker.execute("status", {})
+    except PCB.ControlError as error:
+        return {"connected": False, "message": str(error), "code": "photoshop"}
+    return {"connected": True, "doc": result.get("doc")}
 
 
 def bridge():
     if connection() == "standalone":
         raise ValueError("Standalone has no PhotoCraft connection; choose PhotoCraft as the connection")
+    if connection() == "photoshop":
+        raise ValueError("Get and Send through Photoshop are not built yet; choose PhotoCraft or Standalone for now")
     if BRIDGE["b"] is None:
         BRIDGE["b"] = PCB.Bridge()
     return BRIDGE["b"]
@@ -291,6 +331,8 @@ def api_send(req):
 def api_pc_status(req):
     if connection() == "standalone":
         return {"connected": False, "message": "Standalone has no PhotoCraft connection.", "code": "standalone"}
+    if connection() == "photoshop":
+        return photoshop_status()
     try:
         return bridge().status()
     except PCB.ControlError as error:
@@ -467,11 +509,19 @@ def api_setup(req):
                       "startable": local and not busy and comfy_command(COMFY_DIR, u.port or 8188) is not None},
             "node": info is not None and "SeamColorCorrect" in info,
             "methods": methods, "connection": connection(), "photocraft": setup_photocraft(),
+            "photoshop_available": PHOTOSHOP_AVAILABLE,
             "app": {"version": app_version(), "data": str(DATA)}}
 
 
 def setup_photocraft():
-    """PhotoCraft status in setup words: a missing control token means 'not set up yet', not a file error."""
+    """Editor status in setup words: a missing control token means 'not set up yet', not a file error.
+
+    For Photoshop only the panel's heartbeat is checked: no command is sent to Photoshop from the setup check."""
+    if connection() == "photoshop":
+        if photoshop_broker().connected():
+            return {"connected": True}
+        return {"connected": False, "code": "photoshop", "message": "Not connected: install the AI Fill Connector "
+                "in Photoshop, open it (Plugins menu), and pair it with the code from Settings & Info."}
     result = api_pc_status({})
     if not result.get("connected") and str(result.get("message", "")).startswith("no control token"):
         result = {**result, "message": "Not set up yet: PhotoCraft has not given AI Fill a control token. Start "
@@ -557,7 +607,8 @@ def api_preset_delete(req):
 
 ROUTES = {"/api/connection": api_connection, "/api/comfy/start": api_comfy_start, "/api/comfy/free": api_comfy_free, "/api/presets": api_presets, "/api/presets/save": api_preset_save, "/api/presets/load": api_preset_load, "/api/presets/delete": api_preset_delete, "/api/select": api_select, "/api/settings": api_settings, "/api/status": api_status, "/api/setup": api_setup, "/api/load": api_load, "/api/fetch": api_fetch, "/api/run": api_run, "/api/job": api_job,
           "/api/cancel": api_cancel, "/api/send": api_send, "/api/save": api_save,
-          "/api/pc/status": api_pc_status, "/api/send-result": api_send_result}
+          "/api/pc/status": api_pc_status, "/api/send-result": api_send_result,
+          "/api/connection/pair": api_photoshop_pair, "/api/connection/revoke": api_photoshop_revoke}
 NO_LOCK = {"/api/job", "/api/cancel"}  # must answer while a run is going
 
 
@@ -573,7 +624,18 @@ class Handler(BrowserHandler, BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def do_POST(self):
+        # The Photoshop panel's own routes: outside LOCK (they must answer while Get/Send waits for Photoshop) and
+        # outside owner/lifetime accounting (its polling is not user work and must not block Quit or Restart).
+        if self.path.startswith("/api/photoshop/"):
+            photoshop_http(self, photoshop_broker())
+            return
+        super().do_POST()
+
     def do_GET(self):
+        if self.path.startswith("/api/photoshop/"):
+            photoshop_http(self, photoshop_broker())
+            return
         path = self.path.split("?")[0]
         if path == "/api/health":
             return self.send(200, json.dumps({**identity("fill", DATA),
@@ -597,7 +659,7 @@ class Handler(BrowserHandler, BaseHTTPRequestHandler):
 
     def do_api_POST(self):
         try:
-            if self.path in ("/api/send-result", "/api/comfy/free", "/api/connection") and (
+            if (self.path in ("/api/send-result", "/api/comfy/free") or self.path.startswith("/api/connection")) and (
                     self.headers.get("Origin") != f"http://127.0.0.1:{self.server.server_port}"
                     or self.headers.get("Content-Type", "").split(";")[0] != "application/json"):
                 return self.send(403, b'{"error":"Same-origin JSON requests required"}', "application/json")

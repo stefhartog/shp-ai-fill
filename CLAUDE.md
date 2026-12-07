@@ -61,8 +61,11 @@ worker on free ports with `--no-browser`; desktop tests check the host logic wit
   Info ComfyUI card calls `/api/setup` (`server.api_setup`, one `/object_info` for all `SETUP_METHODS`).
 - `src/shp_ai_fill/server.py` — `ThreadingHTTPServer` on 127.0.0.1. POST JSON routes in the `ROUTES` dict; every
   route runs under a global `LOCK` except `NO_LOCK` (`/api/job`, `/api/cancel`, which must answer while a run is in
-  progress). The connection (`photocraft` or `standalone`, `connection.json` in the data folder) gates the editor:
-  in Standalone `bridge()` raises and `/api/pc/status` reports `code: "standalone"`. Single-user in-memory `STATE` (loaded image, PhotoCraft doc, current `Job`, worker thread). Generation runs
+  progress). The connection (`photocraft`, `photoshop` (Windows only) or `standalone`, `connection.json` in the data
+  folder) gates the editor: in Standalone `bridge()` raises and `/api/pc/status` reports `code: "standalone"`.
+  Photoshop (being built, `PLAN-photoshop.md`): the UXP panel in `plugins/photoshop/` (`shp.ai-fill.connector`, fixed
+  to `localhost:18768`) pairs and polls `/api/photoshop/*` (`shared/photoshop.py` broker, copied from Portrait Tools);
+  `Handler.do_POST`/`do_GET` take those routes before `LOCK` and before owner work accounting. Single-user in-memory `STATE` (loaded image, PhotoCraft doc, current `Job`, worker thread). Generation runs
   in a background thread; the page polls `/api/job`. Two modes (crop vs patch) keep separate settings/presets files
   (`mode_settings`, `mode_presets_path`) under `$AIFILL_DATA` (default `~/.local/share/shp-ai-fill`, or
   `%LOCALAPPDATA%\shp-ai-fill` on Windows — see `shared/platform_paths.py`).
