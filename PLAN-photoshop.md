@@ -1,6 +1,6 @@
 # Plan: a Photoshop connection for AI Fill
 
-Status: steps 1 (connection and pairing) and 2 (Get) confirmed live in Photoshop; step 3 (Send) built on branch `photoshop-connector`, waiting for its live check. Windows only, since Photoshop has no Linux version.
+Status: steps 1–3 (pairing, Get, Send) built on branch `photoshop-connector` and confirmed live in Photoshop. Next: step 4, packaging. Windows only, since Photoshop has no Linux version.
 
 ## Goal
 
