@@ -6,7 +6,8 @@ Then open http://127.0.0.1:8768. The server only listens on 127.0.0.1.
 The connection (PhotoCraft, Photoshop or Standalone, saved in $AIFILL_DATA/connection.json) decides where pictures
 come from. PhotoCraft: Get Image takes the active document (merged); Send Result grows that document's canvas and adds
 the generated area as one layer (one undo step). Photoshop (Windows): the paired "AI Fill Connector" panel talks to
-this server's /api/photoshop/ routes (shared/photoshop.py); Get and Send through it are not built yet. Standalone: Get Image opens a local file (desktop file chooser, or the
+this server's /api/photoshop/ routes (shared/photoshop.py); Get Image reads an sRGB copy of the active document
+(photoshop_bridge.py); Send Result through it is not built yet. Standalone: Get Image opens a local file (desktop file chooser, or the
 --dir folders in a plain browser); Send Result saves a numbered PNG beside it.
 """
 import argparse
@@ -33,6 +34,7 @@ from shp_ai_fill.shared.platform_paths import data_folder, env
 from . import comfy_process
 from . import expand as X
 from . import photocraft_bridge as PCB
+from . import photoshop_bridge as PSB
 
 HTML = Path(__file__).resolve().parent / "ui" / "index.html"
 DATA = data_folder()
@@ -45,7 +47,7 @@ IMG_EXT = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp"}
 LOCK = threading.Lock()
 DIRS = []
 BRIDGE = {"b": None}
-PHOTOSHOP = {"broker": None}
+PHOTOSHOP = {"broker": None, "bridge": None}
 STATE = {"img": None, "name": None, "doc": None, "job": X.Job(), "thread": None, "seq": 0, "imgs": {}}
 PATCH_KEYS = ({key for key in X.DEFAULTS if key.startswith("fill_")} - {"fill_clip_device"}) | {"prompt", "patch_context"}
 PATCH_DEFAULTS = {**X.DEFAULTS, **X.PATCH_DEFAULTS, "method": "flux1_fill"}
@@ -176,7 +178,10 @@ def bridge():
     if connection() == "standalone":
         raise ValueError("Standalone has no PhotoCraft connection; choose PhotoCraft as the connection")
     if connection() == "photoshop":
-        raise ValueError("Get and Send through Photoshop are not built yet; choose PhotoCraft or Standalone for now")
+        broker = photoshop_broker()
+        if PHOTOSHOP["bridge"] is None or PHOTOSHOP["bridge"].broker is not broker:
+            PHOTOSHOP["bridge"] = PSB.Bridge(broker)
+        return PHOTOSHOP["bridge"]
     if BRIDGE["b"] is None:
         BRIDGE["b"] = PCB.Bridge()
     return BRIDGE["b"]
@@ -229,10 +234,13 @@ def api_load(req):
 def api_fetch(req):
     if running():
         raise ValueError("wait for the running expansion to finish or cancel it")
+    kind = "photoshop" if connection() == "photoshop" else "photocraft"
+    if kind == "photoshop" and not photoshop_broker().connected():
+        raise ValueError("Open the AI Fill Connector panel in Photoshop and pair it with AI Fill")
     path, doc = bridge().fetch(DATA / "inbox")
     res = api_load({"path": str(path)})
     STATE["doc"] = doc
-    STATE["source_kind"] = res["source_kind"] = "photocraft"
+    STATE["source_kind"] = res["source_kind"] = kind
     res["pc_doc"] = doc
     return res
 
@@ -323,6 +331,8 @@ def api_send(req):
         raise ValueError("generate a result first")
     if STATE["doc"] is None:
         raise ValueError("get a picture from PhotoCraft first")
+    if STATE.get("source_kind") == "photoshop":
+        raise ValueError("Send Result to Photoshop is not built yet; Save keeps the result in the data folder")
     if res.get("mode") == "patch":
         return {"sent": True, **bridge().send_patch(np.asarray(res["layer"], np.uint8), STATE["doc"])}
     return {"sent": True, **bridge().send_expand(np.asarray(res["layer"], np.uint8), STATE["doc"], res["margins"])}
@@ -347,6 +357,10 @@ def api_send_result(req):
     res = STATE["job"].result
     if res is None:
         raise ValueError("generate a result first")
+    if STATE.get("source_kind") == "photoshop":
+        if connection() != "photoshop":
+            raise ValueError("this picture came from Photoshop; choose Photoshop as the connection to send it")
+        raise ValueError("Send Result to Photoshop is not built yet; Save keeps the result in the data folder")
     if STATE.get("source_kind") == "photocraft":
         if connection() == "standalone":
             raise ValueError("this picture came from PhotoCraft; choose PhotoCraft as the connection to send it")

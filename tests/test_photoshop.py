@@ -1,4 +1,4 @@
-"""Photoshop connection, step 1: pairing broker, server wiring and the plugin's fixed address.
+"""Photoshop connection: pairing broker, server wiring, Get Image and the plugin's fixed address.
 
 Host-free: never connects to desktop Photoshop. The broker tests are copied from shp-portrait-tools.
 """
@@ -17,6 +17,7 @@ import unittest
 from unittest.mock import patch
 
 from shp_ai_fill import launcher as L
+from shp_ai_fill import photoshop_bridge as PSB
 from shp_ai_fill import server as C
 from shp_ai_fill.shared.photocraft import ControlError
 from shp_ai_fill.shared.photoshop import Broker, CHUNK, CredentialStore, PROTOCOL, handle_http
@@ -179,7 +180,7 @@ class ServerTests(unittest.TestCase):
         self.broker, self.token = paired(timeout=2)
         for target, value in (("CONNECTION_FILE", Path(temp.name) / "connection.json"),
                               ("PHOTOSHOP_AVAILABLE", True),
-                              ("PHOTOSHOP", {"broker": self.broker}),
+                              ("PHOTOSHOP", {"broker": self.broker, "bridge": None}),
                               ("STATE", {"img": None, "seq": 0, "job": C.X.Job(), "thread": None, "imgs": {}})):
             patcher = patch.object(C, target, value)
             patcher.start()
@@ -270,8 +271,61 @@ class ServerTests(unittest.TestCase):
         self.assertFalse(setup["connected"])
         self.assertIn("pair it", setup["message"])
 
-    def test_get_and_send_are_refused_until_built(self):
+    def panel(self, pixels, doc, *, size=None):
+        """Answer one capture command the way the AI Fill Connector does."""
+        job = poll(self, self.broker)
+        self.assertEqual(job["kind"], "capture")
+        data = pixels.tobytes()[:size]
+        for offset in range(0, len(data), CHUNK):
+            self.broker.upload(job["request"], "pixels", offset, data[offset:offset + CHUNK])
+        self.broker.reply(job["request"], {"result": {"doc": doc}})
+
+    def document(self, width, height):
+        return {"index": 7, "name": "Portrait 1.psd", "width": width, "height": height, "mode": "RGBColorMode",
+                "depth": 16, "profile": "Adobe RGB (1998)", "marker": "[7]", "capture": "123-abc"}
+
+    def test_get_image_loads_the_srgb_copy_and_send_is_refused_until_built(self):
+        from PIL import Image
+        self.broker.hello("test-session", PROTOCOL, [PSB.CAPTURE])
+        picture = Image.new("RGB", (40, 30), (200, 120, 40))
+        picture.putpixel((0, 0), (1, 2, 3))
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(C.api_fetch, {})
+            self.panel(picture, self.document(40, 30))
+            result = future.result()
+        self.assertEqual((result["source_kind"], result["width"], result["height"]), ("photoshop", 40, 30))
+        self.assertEqual(result["pc_doc"]["name"], "Portrait 1.psd")
+        self.assertEqual(C.STATE["source_kind"], "photoshop")
+        self.assertEqual(list(C.STATE["img"].getdata()), list(picture.getdata()))
+        C.STATE["job"].result = {"canvas": picture, "layer": picture.convert("RGBA"), "margins": (0, 0, 0, 0)}
         with self.assertRaisesRegex(ValueError, "not built yet"):
+            C.api_send_result({})
+        with self.assertRaisesRegex(ValueError, "not built yet"):
+            C.api_send({})
+        C.api_connection({"connection": "photocraft"})
+        self.assertIsNone(C.STATE["source_kind"])
+
+    def test_incomplete_or_invalid_capture_leaves_the_loaded_picture(self):
+        from PIL import Image
+        self.broker.hello("test-session", PROTOCOL, [PSB.CAPTURE])
+        C.STATE["img"] = sentinel = object()
+        picture = Image.new("RGB", (40, 30))
+        for doc, size, message in ((self.document(40, 30), 100, "incomplete"),
+                                   ({**self.document(40, 30), "width": 0}, None, "invalid picture size"),
+                                   ({**self.document(40, 30), "capture": "../x"}, None, "invalid document")):
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                future = pool.submit(C.api_fetch, {})
+                self.panel(picture, doc, size=size)
+                with self.assertRaisesRegex(ControlError, message):
+                    future.result()
+        self.assertIs(C.STATE["img"], sentinel)
+
+    def test_panel_without_get_image_is_asked_to_update(self):
+        with patch.object(self.broker, "execute", side_effect=AssertionError("no command expected")):
+            with self.assertRaisesRegex(ControlError, "updated connector"):
+                C.api_fetch({})
+        self.broker.last_seen = -100
+        with self.assertRaisesRegex(ValueError, "Open the AI Fill Connector"):
             C.api_fetch({})
 
 
