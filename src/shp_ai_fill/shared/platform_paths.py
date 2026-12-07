@@ -58,8 +58,16 @@ def photocraft_config_dir():
     return Path.home() / ".config" / LEGACY_APP
 
 
-def module_data(env_name):
-    value = os.environ.get(env_name)
+def env(name, default=None):
+    """`AIFILL_<name>`, falling back to the pre-rename `SHPC_<name>`, then `default`."""
+    value = os.environ.get(f"AIFILL_{name}")
+    if value is None:
+        value = os.environ.get(f"SHPC_{name}")
+    return default if value is None else value
+
+
+def data_folder():
+    value = env("DATA")
     return Path(value).expanduser() if value else data_root()
 
 

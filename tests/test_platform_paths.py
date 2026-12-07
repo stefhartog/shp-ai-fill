@@ -63,22 +63,30 @@ class MigrationTests(unittest.TestCase):
 
     def test_data_variable_overrides_and_skips_migration(self):
         self.legacy_install()
-        with patch.dict(os.environ, {"SHPC_DATA": str(self.base / "custom")}), \
+        env = {k: v for k, v in os.environ.items() if k != "AIFILL_DATA"}
+        with patch.dict(os.environ, {**env, "SHPC_DATA": str(self.base / "custom")}, clear=True), \
                 patch("shp_ai_fill.server.main") as serve:
-            self.assertEqual(P.module_data("SHPC_DATA"), self.base / "custom")
+            self.assertEqual(P.data_folder(), self.base / "custom")
             app.main()
         serve.assert_called_once()
         self.assertTrue(self.old.is_dir())
 
     def test_entry_point_migrates_before_serving(self):
         self.legacy_install()
-        env = {k: v for k, v in os.environ.items() if k != "SHPC_DATA"}
+        env = {k: v for k, v in os.environ.items() if k not in ("SHPC_DATA", "AIFILL_DATA")}
         migrate = P.migrate_legacy_data
         with patch.dict(os.environ, env, clear=True), patch("shp_ai_fill.server.main") as serve, \
                 patch.object(app, "migrate_legacy_data", lambda: migrate(self.messages.append)):
             app.main()
         serve.assert_called_once()
         self.assertTrue(self.new.is_dir())
+
+    def test_new_variable_wins_over_legacy_one(self):
+        with patch.dict(os.environ, {"AIFILL_COMFY": "http://new", "SHPC_COMFY": "http://old", "SHPC_LIMIT": "500"}):
+            self.assertEqual(P.env("COMFY"), "http://new")
+            self.assertEqual(P.env("LIMIT"), "500")
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(P.env("COMFY", "default"), "default")
 
     def test_photocraft_control_folder_keeps_old_name(self):
         self.assertEqual(P.photocraft_config_dir().name, P.LEGACY_APP)

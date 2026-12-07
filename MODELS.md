@@ -67,7 +67,7 @@ seam correction off and LoRA off. Optional `klein_lora_name` /
 (strength default 1). Tools checks recognised safetensors projection widths
 without allocating GPU tensors. Dev Turbo (width 6144) and FLUX.1 Turbo (3072)
 do not fit Klein 9B (4096); errors are explicit rather than silently skipping.
-Local inspection uses `SHPC_COMFY_DIR` (default `~/ComfyUI`); unknown formats or
+Local inspection uses `AIFILL_COMFY_DIR` (default `~/ComfyUI`); unknown formats or
 external model locations fail conservatively. Compatible shapes do not prove
 training family, effectiveness or a recommended step count. Follow the adapter's
 publisher guidance and upstream licences; Tools downloads no models.
@@ -102,8 +102,8 @@ Review upstream model licenses/access conditions, especially [FLUX.2-dev](https:
 Crop's model/upscaler dropdowns choose alternative installed files. FLUX.2 also offers
 **Lanczos (no model)**: selecting it skips neural upscaling and does not require the upscale
 model or `UpscaleModelLoader` / `ImageUpscaleWithModel` nodes. Its existing neural upscaler
-remains the default. `SHPC_CLIP`, `SHPC_VAE`
-and `SHPC_LORA` override the encoder/VAE/LoRA filenames; pass them in the Tools launch
+remains the default. `AIFILL_CLIP`, `AIFILL_VAE`
+and `AIFILL_LORA` override the encoder/VAE/LoRA filenames; pass them in the Tools launch
 environment as well when using the supervisor. There is no model auto-download in Crop.
 Its `/api/status` queries ComfyUI `/object_info` and reports missing nodes/models for the selected method before
 Generate is enabled; it is a presence check, not an inference/VRAM compatibility test.
@@ -142,7 +142,7 @@ nodes. It uses the same models as FLUX.2 but persists independently as `fill_ups
 
 Settings `fill_guidance`, `fill_steps`, `fill_megapixels`, `fill_feathering` and `fill_unet`
 are independent of existing FLUX.2 fields. Fill defaults are 30 / 28 / 0.5 / 64 /
-`flux1-fill-dev.safetensors`. `SHPC_FILL_CLIP_L`, `SHPC_FILL_T5` and `SHPC_FILL_VAE`
+`flux1-fill-dev.safetensors`. `AIFILL_FILL_CLIP_L`, `AIFILL_FILL_T5` and `AIFILL_FILL_VAE`
 override its encoder/VAE filenames, without affecting FLUX.2. The Fill **text encoding**
 selector persists `fill_clip_device`: `cpu` (default) or `default` (ComfyUI GPU/auto
 placement and offloading). The original proven workflow uses CPU; GPU fit/performance is
@@ -152,7 +152,7 @@ this is not CPU-only diffusion and does not guarantee a particular GPU memory bu
 The model dropdown reflects `UNETLoader`'s files: choose genuine full FLUX.1 Fill weights,
 not another architecture or the experimental `svdq` Nunchaku weights.
 
-Standalone Crop defaults to `http://127.0.0.1:8188` (`--comfy` / `SHPC_COMFY` override).
+Standalone Crop defaults to `http://127.0.0.1:8188` (`--comfy` / `AIFILL_COMFY` override).
 For supervised use, installer `--comfy-dir /absolute/path/to/ComfyUI` configures a dedicated
 Tools-owned process on 18788 using that checkout's existing Python, nodes and models.
 Tools does not change or install that checkout. See [README.md](README.md) for launcher,

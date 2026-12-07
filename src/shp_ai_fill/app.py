@@ -4,13 +4,11 @@ The server module resolves its data folder when it is imported, so the one-time 
 before that import.
 """
 
-import os
-
-from .shared.platform_paths import migrate_legacy_data
+from .shared.platform_paths import env, migrate_legacy_data
 
 
 def main():
-    if not os.environ.get("SHPC_DATA"):
+    if not env("DATA"):
         migrate_legacy_data()
     from .server import main as serve
     serve()

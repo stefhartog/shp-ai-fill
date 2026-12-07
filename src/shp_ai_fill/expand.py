@@ -3,7 +3,7 @@
 Geometry (pure): `frame_margins` turns the frame the user drew (a rectangle in picture pixels that, per direction, either
 contains the picture or lies inside it) into the margins on each side: positive = generated, negative = cropped.
 
-Generation: `expand_variations()` uploads the picture to ComfyUI (http://127.0.0.1:8188 or SHPC_COMFY), queues the graph
+Generation: `expand_variations()` uploads the picture to ComfyUI (http://127.0.0.1:8188 or AIFILL_COMFY), queues the graph
 from `build_graph()` (FLUX.2 [dev] GGUF, reference-latent outpaint, colour match, upscale, seam correction, feathered paste
 of the original), native FLUX.1 Fill with Lanczos final resizing, or FLUX.2 [klein] masked-latent outpainting
 (`build_klein_graph`), and reads the finished picture back.
@@ -28,21 +28,23 @@ import cv2
 import numpy as np
 from PIL import Image, ImageCms, ImageFilter, ImageOps
 
-COMFY_URL = os.environ.get("SHPC_COMFY", "http://127.0.0.1:8188")
+from shp_ai_fill.shared.platform_paths import env
+
+COMFY_URL = env("COMFY", "http://127.0.0.1:8188")
 # Base ratios (long side : short side); the orientation flips them to portrait. 5:4 flipped is the 4:5 Instagram ratio.
 RATIOS = [(1, 1), (4, 3), (3, 2), (16, 9), (5, 4)]
-EXPAND_LIMIT = min(999, int(os.environ.get("SHPC_LIMIT", "999")))  # source pixels per side
+EXPAND_LIMIT = min(999, int(env("LIMIT", "999")))  # source pixels per side
 MIN_SIDE = 64
 MAX_VARIATIONS = 4
 
 # Files the graph loads (override with the environment); the diffusion and upscale models are settings.
-CLIP_NAME = os.environ.get("SHPC_CLIP", "mistral_3_small_flux2_fp8.safetensors")
-VAE_NAME = os.environ.get("SHPC_VAE", "flux2-vae.safetensors")
-LORA_NAME = os.environ.get("SHPC_LORA", "Flux_2-Turbo-LoRA_comfyui.safetensors")
-FILL_CLIP_L = os.environ.get("SHPC_FILL_CLIP_L", "clip_l.safetensors")
-FILL_T5 = os.environ.get("SHPC_FILL_T5", "t5xxl_fp8_e4m3fn_scaled.safetensors")
-FILL_VAE = os.environ.get("SHPC_FILL_VAE", "ae.safetensors")
-KLEIN_CLIP = os.environ.get("SHPC_KLEIN_CLIP", "qwen_3_8b_fp8mixed.safetensors")
+CLIP_NAME = env("CLIP", "mistral_3_small_flux2_fp8.safetensors")
+VAE_NAME = env("VAE", "flux2-vae.safetensors")
+LORA_NAME = env("LORA", "Flux_2-Turbo-LoRA_comfyui.safetensors")
+FILL_CLIP_L = env("FILL_CLIP_L", "clip_l.safetensors")
+FILL_T5 = env("FILL_T5", "t5xxl_fp8_e4m3fn_scaled.safetensors")
+FILL_VAE = env("FILL_VAE", "ae.safetensors")
+KLEIN_CLIP = env("KLEIN_CLIP", "qwen_3_8b_fp8mixed.safetensors")
 METHODS = ("flux2", "flux1_fill", "flux2_klein")
 FILL_PROMPT = ("A realistic photograph, a natural continuation of the existing scene into the surrounding empty canvas, "
                "consistent lighting, colors, perspective, depth of field and detail. Seamless scene continuation, "
@@ -804,7 +806,7 @@ def _weight_header(roots, name):
 
 def klein_lora_check(settings):
     """Conservatively check known FLUX LoRA projections without loading tensor data or allocating GPU memory."""
-    root = Path(os.environ.get("SHPC_COMFY_DIR", "~/ComfyUI")).expanduser() / "models"
+    root = Path(env("COMFY_DIR", "~/ComfyUI")).expanduser() / "models"
     try:
         model = _weight_header([root / "diffusion_models", root / "unet"], settings["klein_unet"])
         width = model["double_blocks.0.img_attn.qkv.weight"]["shape"][1]

@@ -40,11 +40,14 @@ app: there is no desktop window or tray icon. If ComfyUI is installed locally bu
 the page can start it.
 
 Settings, presets and results are stored in `~/.local/share/shp-ai-fill` (Windows:
-`%LOCALAPPDATA%\shp-ai-fill`), or `$SHPC_DATA`. On first start, `shp-ai-fill` moves an existing
+`%LOCALAPPDATA%\shp-ai-fill`), or `$AIFILL_DATA`. On first start, `shp-ai-fill` moves an existing
 AI Fill folder from SHP Portrait Tools (`shp-photocraft-tools/crop`) there; if the move is refused
 because files are in use, the old folder keeps being used until the next start. PhotoCraft's control
-folder (`shp-photocraft-tools/crop` under the config folder) keeps its name. The `SHPC_*` and
-`SHP_PC_*` environment variables are unchanged.
+folder (`shp-photocraft-tools/crop` under the config folder) keeps its name.
+
+Environment variables are named `AIFILL_*` (`AIFILL_DATA`, `AIFILL_COMFY`, `AIFILL_COMFY_DIR`,
+`AIFILL_LIMIT` and the model file names in [MODELS.md](MODELS.md)). The old `SHPC_*` names are still
+read when the new one is unset. PhotoCraft settings keep their names (`SHP_PC_*`, `SHPC_PC_*`).
 
 ## Tests
 

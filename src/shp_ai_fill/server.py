@@ -5,7 +5,7 @@ Then open http://127.0.0.1:8768. The server only listens on 127.0.0.1.
 
 Pictures come from PhotoCraft (Get from PhotoCraft: the active document, merged) or from the --dir folders. Send to
 PhotoCraft grows that document's canvas and adds the generated area as one layer (one undo step). Save writes the
-expanded picture as PNG to $SHPC_DATA/results (default ~/.local/share/shp-ai-fill/results).
+expanded picture as PNG to $AIFILL_DATA/results (default ~/.local/share/shp-ai-fill/results).
 """
 import argparse
 import datetime
@@ -24,14 +24,14 @@ from shp_ai_fill.shared.ui import stylesheet, theme_script
 from shp_ai_fill.shared.health import identity
 from shp_ai_fill.shared.lifecycle import BrowserHandler, BrowserServer, script
 from shp_ai_fill.shared.local_output import write_local_result
-from shp_ai_fill.shared.platform_paths import module_data, watch_directory
+from shp_ai_fill.shared.platform_paths import data_folder, env, watch_directory
 from shp_ai_fill.shared.watch_folder import WatchFolder, capture_target
 
 from . import expand as X
 from . import photocraft_bridge as PCB
 
 HTML = Path(__file__).resolve().parent / "ui" / "index.html"
-DATA = module_data("SHPC_DATA")
+DATA = data_folder()
 SETTINGS_FILE = DATA / "settings.json"
 PRESETS_FILE = DATA / "presets.json"
 IMG_EXT = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp"}
@@ -336,14 +336,12 @@ def api_comfy_free(req):
     return {"requested": True, "message": "Memory release requested"}
 
 
-COMFY_DIR = Path(os.environ.get("SHPC_COMFY_DIR", "~/ComfyUI")).expanduser()
+COMFY_DIR = Path(env("COMFY_DIR", "~/ComfyUI")).expanduser()
 COMFY_PROC = {"p": None}
 
 
 def api_comfy_start(req):
     """Start the local ComfyUI in the background (own session, so it keeps running if this page's server stops)."""
-    if os.environ.get("SHPC_TOOLS_COMFY") == "1":
-        raise ValueError("Tools owns this ComfyUI instance. Use Crop through the Tools shell to start/retry it.")
     if X.status(X.load_settings(SETTINGS_FILE))["reachable"]:
         return {"started": False, "message": "ComfyUI is already running"}
     p = COMFY_PROC["p"]
@@ -354,7 +352,7 @@ def api_comfy_start(req):
         raise ValueError(f"ComfyUI at {X.COMFY_URL} is not on this machine; start it there")
     py = next((COMFY_DIR / v / "bin" / "python" for v in ("venv", ".venv") if (COMFY_DIR / v / "bin" / "python").exists()), None)
     if py is None or not (COMFY_DIR / "main.py").exists():
-        raise ValueError(f"no ComfyUI found in {COMFY_DIR} (set SHPC_COMFY_DIR)")
+        raise ValueError(f"no ComfyUI found in {COMFY_DIR} (set AIFILL_COMFY_DIR)")
     DATA.mkdir(parents=True, exist_ok=True)
     with open(DATA / "comfy.log", "ab") as log:
         COMFY_PROC["p"] = subprocess.Popen([str(py), "main.py", "--port", str(u.port or 8188)], cwd=COMFY_DIR, stdout=log,
@@ -518,7 +516,7 @@ def main():
     ap = argparse.ArgumentParser(description="SHP Portrait Tools — AI Fill web UI")
     ap.add_argument("--port", type=int, default=8768)
     ap.add_argument("--close-with-ui", action="store_true", help="stop after the last UI tab closes (launcher use)")
-    ap.add_argument("--comfy", default=None, help="ComfyUI address (default http://127.0.0.1:8188 or $SHPC_COMFY)")
+    ap.add_argument("--comfy", default=None, help="ComfyUI address (default http://127.0.0.1:8188 or $AIFILL_COMFY)")
     ap.add_argument("--dir", nargs="*", default=[], help="folders whose pictures can be opened from the page")
     a = ap.parse_args()
     DIRS.extend(a.dir)
