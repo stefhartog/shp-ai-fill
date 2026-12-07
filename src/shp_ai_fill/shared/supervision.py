@@ -15,7 +15,10 @@ class ControlError(RuntimeError):
 
 
 class OwnerControl:
-    READ_ONLY = {"/api/job", "/api/status", "/api/pc/status", "/api/profile", "/api/tone", "/api/presets"}
+    # Routes that only read. They count as neither work in progress nor a change, so a status poll (the page
+    # reloads its status when the window regains focus, e.g. after the tray's confirm dialog) cannot make a
+    # tray Quit/Restart see the module as busy or changed.
+    READ_ONLY = {"/api/job", "/api/status", "/api/pc/status", "/api/presets", "/api/setup", "/api/health"}
 
     def __init__(self, token, *, busy, loaded, ui_clients=lambda: 0):
         self.token, self.busy, self.loaded, self.ui_clients = token, busy, loaded, ui_clients
@@ -33,14 +36,16 @@ class OwnerControl:
         with self.lock:
             if self.stopping:
                 raise ControlError("Module is stopping; start it again from AI Fill.", "stopping")
-            self.active += 1
-            if path not in self.READ_ONLY:
+            counted = path not in self.READ_ONLY
+            if counted:
+                self.active += 1
                 self.revision += 1
         try:
             yield
         finally:
-            with self.lock:
-                self.active -= 1
+            if counted:
+                with self.lock:
+                    self.active -= 1
 
     def prepare_stop(self, confirm=False, revision=None):
         with self.lock:
