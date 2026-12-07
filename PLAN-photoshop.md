@@ -1,6 +1,6 @@
 # Plan: a Photoshop connection for AI Fill
 
-Status: steps 1–4 done and confirmed live in Photoshop (the .ccx installs through Creative Cloud Desktop). Next: step 5, release v0.3.0. Windows only, since Photoshop has no Linux version.
+Status: done, released in AI Fill v0.3.0 with AI Fill Connector 0.3.0; every step was confirmed live in Photoshop. Windows only, since Photoshop has no Linux version.
 
 ## Goal
 
