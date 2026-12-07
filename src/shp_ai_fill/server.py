@@ -375,7 +375,9 @@ def comfy_command(folder, port, windows=None):
     if windows:
         python = home.parent / "python_embeded" / "python.exe"
         if python.is_file():
-            return home, [str(python), "-s", "main.py", "--windows-standalone-build", "--port", str(port)]
+            # The portable build's own flag, minus its browser tab: AI Fill starts ComfyUI in the background.
+            return home, [str(python), "-s", "main.py", "--windows-standalone-build", "--disable-auto-launch",
+                          "--port", str(port)]
     return None
 
 

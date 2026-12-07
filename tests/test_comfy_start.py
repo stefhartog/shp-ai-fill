@@ -35,7 +35,8 @@ class ComfyCommandTests(unittest.TestCase):
         self.touch("portable", "ComfyUI", "main.py")
         embedded = self.touch("portable", "python_embeded", "python.exe")
         expected = (self.root / "portable" / "ComfyUI",
-                    [str(embedded), "-s", "main.py", "--windows-standalone-build", "--port", "8188"])
+                    [str(embedded), "-s", "main.py", "--windows-standalone-build", "--disable-auto-launch",
+                     "--port", "8188"])
         for folder in (self.root / "portable", self.root / "portable" / "ComfyUI"):
             self.assertEqual(S.comfy_command(folder, 8188, windows=True), expected)
         self.assertIsNone(S.comfy_command(self.root / "portable", 8188, windows=False))
