@@ -54,8 +54,8 @@ worker on free ports with `--no-browser`; desktop tests check the host logic wit
 - Install: `install.ps1` / `install.sh` (release assets; `-SourceDir`/`--source-dir` installs a local checkout via
   `git archive`, i.e. committed or `git write-tree` content only) install a tag into a marker-guarded folder, run
   `uv sync --locked`, then `python -m shp_ai_fill.configure` (`configure.py`: ComfyUI keys into `launcher.json` via
-  `launcher.update_config`, seam node copy that never overwrites) and the shortcut / `.desktop` scripts. The page's
-  Setup check panel calls `/api/setup` (`server.api_setup`, one `/object_info` for all `SETUP_METHODS`).
+  `launcher.update_config`, seam node copy that never overwrites) and the shortcut / `.desktop` scripts. The Settings &
+  Info ComfyUI card calls `/api/setup` (`server.api_setup`, one `/object_info` for all `SETUP_METHODS`).
 - `src/shp_ai_fill/server.py` — `ThreadingHTTPServer` on 127.0.0.1. POST JSON routes in the `ROUTES` dict; every
   route runs under a global `LOCK` except `NO_LOCK` (`/api/job`, `/api/cancel`, which must answer while a run is in
   progress). The connection (`photocraft` or `standalone`, `connection.json` in the data folder) gates the editor:
@@ -75,7 +75,9 @@ worker on free ports with `--no-browser`; desktop tests check the host logic wit
   local output, Windows process/fs helpers, PhotoCraft client incl. Flatpak discovery). Fixes upstream are
   not synced automatically.
 - `src/shp_ai_fill/ui/index.html` — the whole front end, no build step; shared CSS/JS from `shared/ui/` is served by
-  the server.
+  the server. Tabs as in Portrait Tools' Skin Tools page: Crop & Expand / Patch Fill (`selectView` → `setCropMode`,
+  locked while work runs) and Settings & Info (theme via `theme.js` into `#themeSettings`, connection, setup check,
+  About). In Portrait Tools the mode came from its shell (`shp-tools-crop-mode` messages); that path still works.
 - `comfyui/custom_nodes/seam-color-correct/` — a ComfyUI custom node (`SeamColorCorrect`) the user installs into
   their ComfyUI; it is shipped in the sdist (`tests/test_comfy_node_distribution.py` checks that).
 

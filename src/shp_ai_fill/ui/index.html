@@ -7,7 +7,39 @@
 <script src="static/theme.js"></script>
 <script src="static/lifecycle.js" defer></script>
 <style>
-  #app { display:grid; grid-template-columns: 380px 1fr; grid-template-rows: auto minmax(0, 1fr); height:100vh; }
+  body { display:flex; flex-direction:column; height:100vh; overflow:hidden; }
+  #app { display:grid; grid-template-columns: 380px 1fr; grid-template-rows: auto minmax(0, 1fr); flex:1; min-height:0; }
+  #app[hidden], #settingsView[hidden] { display:none; }
+  .tools-header { display:flex; align-items:center; padding:7px 14px 0; background:var(--panel); border-bottom:1px solid var(--line); flex:none; }
+  .tools-header nav { display:flex; flex:1; min-width:0; justify-content:center; gap:3px; }
+  .tools-header [role="tab"] { position:relative; flex:0 1 260px; min-width:0; margin-bottom:-1px; padding:9px 18px; white-space:nowrap; background:var(--input); color:color-mix(in srgb, var(--dim) 70%, black); border:1px solid transparent; border-bottom-color:var(--line); border-radius:6px 6px 0 0; font-weight:600; }
+  .tools-header [role="tab"]:where(:not(:disabled)):hover { color:var(--text); }
+  .tools-header [role="tab"][aria-selected="true"] { isolation:isolate; background:var(--panel); color:var(--text); border-color:var(--line); border-bottom-color:var(--panel); }
+  .tools-header [role="tab"][aria-selected="true"]::before { content:""; position:absolute; inset:-2px -1px -1px; z-index:-1; pointer-events:none; background:var(--panel); border:1px solid var(--line); border-bottom-color:var(--panel); border-radius:inherit; }
+  .tools-header [role="tab"]:focus-visible { outline:2px solid var(--acc); outline-offset:-4px; }
+  .tools-header [role="tab"]:disabled { cursor:default; color:var(--dim); opacity:.5; pointer-events:none; }
+  .tools-header [role="tab"][aria-selected="false"]:disabled { color:color-mix(in srgb, var(--dim) 50%, black); }
+  .tools-header [role="tab"][aria-selected="true"]:disabled { opacity:1; background:var(--panel); border-bottom-color:var(--panel); }
+  .tools-header #tab-settings { margin-inline-start:9px; }
+  .tools-header #tab-settings::after { content:""; position:absolute; inset-block:7px; inset-inline-start:-7px; width:1px; background:var(--line); pointer-events:none; }
+  #settingsView { flex:1; min-height:0; overflow:auto; padding:24px; }
+  /* The desktop window makes the page unselectable; Settings & Info text can be copied. */
+  #settingsView { -webkit-user-select:text; user-select:text; cursor:auto; }
+  #settingsView > * { max-width:850px; margin-left:auto; margin-right:auto; }
+  #settingsView h1 { font-size:20px; margin-top:0; margin-bottom:20px; }
+  #settingsView h2 { font-size:15px; margin:0 0 12px; letter-spacing:normal; text-transform:none; color:var(--text); }
+  .settings-card { padding:18px; margin-bottom:16px; border:1px solid var(--line); border-radius:6px; background:var(--panel); }
+  .settings-card p { line-height:1.5; color:var(--dim); }
+  .settings-card .row { display:flex; align-items:center; gap:8px; margin:10px 0; }
+  .settings-card .row > label { min-width:100px; }
+  .settings-card .theme-picker { margin:0; }
+  .settings-card .setup-actions { max-width:360px; }
+  #aboutFacts { display:grid; grid-template-columns:max-content minmax(0, 1fr); gap:4px 12px; margin:0 0 12px; }
+  #aboutFacts dt { color:var(--dim); } #aboutFacts dd { margin:0; overflow-wrap:anywhere; }
+  @media (max-width:640px) {
+    .tools-header { padding:5px 7px 0; }
+    .tools-header [role="tab"] { padding:8px 5px; font-size:11px; white-space:normal; }
+  }
   #bar { grid-column: 1 / -1; }
   #bar b.brand { color:var(--text); font-size:14px; }
   select { max-width:260px; }
@@ -75,8 +107,35 @@
     <div class="preset-dialog-actions"><button type="submit" value="save">Save</button><button type="submit" value="cancel" formnovalidate>Cancel</button></div>
   </form>
 </dialog>
-<div id="app">
-<div id="bar"><div id="barActions"><select id="xConnection" title="Where pictures come from and where results go. PhotoCraft: get the active document and send results back as a layer. Standalone: open a local file and save results beside it."><option value="photocraft">PhotoCraft</option><option value="standalone">Standalone</option></select><button class="workflow" id="xGet" title="Take the active document in PhotoCraft (merged) to expand.">Get Image</button><button class="workflow" id="xSend" title="Grow the canvas of that document and add the generated area as a layer, as one undo step." disabled>Send Result</button><select id="xFiles" title="Open a picture from the --dir folders." hidden></select></div><div id="statusWrap"><div id="status" role="status" aria-live="polite" aria-atomic="true" aria-busy="false"></div></div><span id="presetBar" style="margin-left:auto;display:flex;gap:6px;align-items:center"><select id="presetSel" title="Choose a saved set of Advanced settings. A star means the current settings differ from it."></select><button id="presetSave" title="Overwrite the selected preset with the current settings.">Save</button><button id="presetNew" title="Store the current settings as a new preset (asks for a name).">Save New</button><button id="presetRemove" title="Delete the selected preset.">Delete</button></span></div>
+<header class="tools-header">
+  <nav id="viewTabs" aria-label="AI Fill views" role="tablist">
+    <button id="tab-expand" role="tab" aria-selected="true" data-view="expand" title="Reframe the picture and generate the surroundings.">Crop &amp; Expand</button>
+    <button id="tab-patch" role="tab" aria-selected="false" data-view="patch" tabindex="-1" title="Paint an area and replace it with FLUX.1 Fill.">Patch Fill</button>
+    <button id="tab-settings" role="tab" aria-selected="false" data-view="settings" tabindex="-1" title="Theme, connection, ComfyUI setup check and About">Settings &amp; Info</button>
+  </nav>
+</header>
+<section id="settingsView" class="settings-page" role="tabpanel" aria-labelledby="tab-settings" hidden>
+  <h1>Settings &amp; Info</h1>
+  <section class="settings-card"><h2>Appearance</h2><div id="themeSettings"></div></section>
+  <section class="settings-card"><h2>Connection</h2>
+    <div class="row"><label for="xConnection">connection</label><select id="xConnection" title="Where pictures come from and where results go."><option value="photocraft">PhotoCraft</option><option value="standalone">Standalone</option></select></div>
+    <p id="xConnectionNote"></p>
+  </section>
+  <section class="settings-card" id="xSetup"><h2>ComfyUI and models <span id="xSetupSummary"></span></h2>
+    <ul id="xSetupList"></ul>
+    <div class="setup-actions"><button id="xSetupStart" hidden title="Start the local ComfyUI in the background. It keeps running when AI Fill quits.">Start ComfyUI</button><button id="xSetupRecheck" title="Ask ComfyUI and PhotoCraft again.">Check again</button></div>
+    <p class="hint" id="xSetupNote" role="status"></p>
+    <p>MODELS.md lists the custom nodes and model files each method needs. The address and folder come from launcher.json (comfy, comfy_dir) or AIFILL_COMFY / AIFILL_COMFY_DIR.</p>
+  </section>
+  <section class="settings-card"><h2>About</h2>
+    <dl id="aboutFacts"></dl>
+    <p><strong>SHP AI Fill</strong> provides Crop &amp; Expand (outpainting) and Patch Fill (inpainting) for portraits through your own ComfyUI. It was split out of SHP Portrait Tools.</p>
+    <p>Generation runs in your local ComfyUI; pictures are not sent anywhere else. PhotoCraft integration is optional.</p>
+    <p>Theme is saved in this browser. Crop &amp; Expand and Patch Fill keep their own settings and presets in the data folder.</p>
+  </section>
+</section>
+<div id="app" role="tabpanel" aria-labelledby="tab-expand">
+<div id="bar"><div id="barActions"><button class="workflow" id="xGet" title="Take the active document in PhotoCraft (merged) to expand.">Get Image</button><button class="workflow" id="xSend" title="Grow the canvas of that document and add the generated area as a layer, as one undo step." disabled>Send Result</button><select id="xFiles" title="Open a picture from the --dir folders." hidden></select></div><div id="statusWrap"><div id="status" role="status" aria-live="polite" aria-atomic="true" aria-busy="false"></div></div><span id="presetBar" style="margin-left:auto;display:flex;gap:6px;align-items:center"><select id="presetSel" title="Choose a saved set of Advanced settings. A star means the current settings differ from it."></select><button id="presetSave" title="Overwrite the selected preset with the current settings.">Save</button><button id="presetNew" title="Store the current settings as a new preset (asks for a name).">Save New</button><button id="presetRemove" title="Delete the selected preset.">Delete</button></span></div>
 <aside>
   <section class="crop-section">
     <h2 id="xModeHeading">Crop &amp; Expand</h2>
@@ -98,13 +157,6 @@
       <div id="xAdv"></div>
       <textarea id="xPrompt" placeholder="Optional: describe what the new area should show. Empty continues the scene." title="Optional prompt for the new area. Empty = continue the scene."></textarea>
       <button id="xFreeMemory" title="Request model unload and memory cleanup only while Comfy is idle. The next generation reloads models; not all RAM/VRAM can be freed while Comfy is running.">Free Comfy memory</button>
-    </div>
-  </details>
-  <details class="crop-section" id="xSetup">
-    <summary>Setup check <span id="xSetupSummary"></span></summary>
-    <div class="gbody">
-      <ul id="xSetupList"></ul>
-      <div class="setup-actions"><button id="xSetupStart" hidden title="Start the local ComfyUI in the background. It keeps running when AI Fill quits.">Start ComfyUI</button><button id="xSetupRecheck" title="Ask ComfyUI and PhotoCraft again.">Check again</button></div>
     </div>
   </details>
 </aside>
@@ -193,7 +245,47 @@ async function setCropMode(mode) {
   try { await loadPresets(); }
   finally {X.modeLoading=false;xButtons();xInfo();}
 }
+// Tabs: the two modes plus Settings & Info, as in SHP Portrait Tools. Navigation is locked while work is running.
+const VIEWS = ['expand', 'patch', 'settings'];
+let settingsOpen = false;
+const viewLocked = () => !!(busy || X.running || X.settingsSaving || X.modeLoading || Object.keys(queuedSettings).length);
+function renderTabs() {
+  const active = settingsOpen ? 'settings' : X.mode, locked = viewLocked();
+  for (const view of VIEWS) {
+    const tab = $('tab-' + view);
+    tab.setAttribute('aria-selected', String(view === active));
+    tab.tabIndex = view === active ? 0 : -1;
+    tab.disabled = locked && view !== active;
+  }
+  $('app').hidden = settingsOpen;
+  $('settingsView').hidden = !settingsOpen;
+  $('app').setAttribute('aria-labelledby', 'tab-' + X.mode);
+}
+async function selectView(view) {
+  if (!VIEWS.includes(view) || viewLocked()) return;
+  if (view === 'settings') {
+    settingsOpen = true; renderTabs(); loadSetup(); return;
+  }
+  const wasSettings = settingsOpen;
+  settingsOpen = false; renderTabs();
+  if (wasSettings) { xSyncSize(); xDraw(); }
+  await setCropMode(view);
+  try { localStorage.setItem('shp-aifill-view', view); } catch (e) {}
+  renderTabs();
+}
+document.querySelectorAll('#viewTabs [role="tab"]').forEach(tab => {
+  tab.onclick = () => selectView(tab.dataset.view);
+  tab.onkeydown = event => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    if (viewLocked()) return;
+    const current = settingsOpen ? 'settings' : X.mode;
+    const next = VIEWS[(VIEWS.indexOf(current) + (event.key === 'ArrowRight' ? 1 : -1) + VIEWS.length) % VIEWS.length];
+    selectView(next).then(() => $('tab-' + next).focus());
+  };
+});
 function reportCropBusy() {
+  if (typeof renderTabs === 'function' && $('viewTabs')) renderTabs();
   const value=!!(busy||X.running||X.settingsSaving||X.modeLoading);
   if(parent!==window && value!==X.reportedBusy){
     X.reportedBusy=value;parent.postMessage({type:'shp-crop-busy',busy:value},location.origin);
@@ -615,17 +707,21 @@ async function loadList() {
   list.forEach(f => sel.append(new Option(f.name, f.path)));
   xTransferTitles();
 }
+const CONNECTION_NOTES = {
+  photocraft: 'PhotoCraft: Get Image takes the active PhotoCraft document (merged); Send Result grows its canvas and adds the generated area as one layer, in one undo step.',
+  standalone: 'Standalone: Get Image opens a local picture; Send Result saves a numbered PNG beside it and never overwrites.'};
+function connectionNote(error) { $('xConnectionNote').textContent = error || CONNECTION_NOTES[X.connection] || ''; }
 async function loadConnection() {
-  X.connection = (await api('/api/connection', {})).connection; $('xConnection').value = X.connection; xTransferTitles();
+  X.connection = (await api('/api/connection', {})).connection; $('xConnection').value = X.connection; xTransferTitles(); connectionNote();
 }
 $('xConnection').onchange = async () => {
   const selected = $('xConnection').value;
-  if (X.running || busy) { $('xConnection').value = X.connection; return; }
+  if (X.running || busy) { $('xConnection').value = X.connection; connectionNote('Finish or cancel the running generation first.'); return; }
   try {
     X.connection = (await api('/api/connection', {connection: selected})).connection;
     if (X.sourceKind === 'photocraft') X.sourceKind = null;
-    setStatus(X.connection === 'standalone' ? 'Standalone: Get Image opens a local picture; Send Result saves beside it.' : 'PhotoCraft: Get Image takes the active document; Send Result adds a layer.', false, true);
-  } catch (e) { $('xConnection').value = X.connection; setStatus(e.message, true); }
+    connectionNote();
+  } catch (e) { $('xConnection').value = X.connection; connectionNote(e.message); }
   xTransferTitles(); xButtons(); loadSetup();
 };
 
@@ -716,10 +812,12 @@ async function loadSetup() {
     ? setupItem(r.photocraft.connected, 'PhotoCraft', r.photocraft.connected ? '' : r.photocraft.message)
     : setupItem(true, 'Standalone', 'No PhotoCraft needed.'));
   list.replaceChildren(...items);
+  $('aboutFacts').replaceChildren(...[['Version', r.app.version], ['Data folder', r.app.data], ['ComfyUI', c.url],
+    ['ComfyUI folder', c.folder]].flatMap(([k, v]) => { const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = k; dd.textContent = v; return [dt, dd]; }));
   const ready = r.methods.filter(m => m.ok).length;
   $('xSetupSummary').textContent = '· ' + ready + ' of ' + r.methods.length + ' methods ready';
   $('xSetupStart').hidden = c.reachable || !c.startable;
-  if (setupFirst && !ready) { $('xSetup').open = true; $('xSetup').scrollIntoView({block:'nearest'}); }
+  if (setupFirst && !ready && !viewLocked()) { settingsOpen = true; renderTabs(); }
   setupFirst = false;
 }
 function setupItem(ok, label, detail) {
@@ -730,11 +828,10 @@ function setupItem(ok, label, detail) {
   return li;
 }
 $('xSetupRecheck').onclick = loadSetup;
-$('xSetup').ontoggle = () => { if ($('xSetup').open && !setupFirst) loadSetup(); };
 $('xSetupStart').onclick = async () => {
   $('xSetupStart').disabled = true;
-  try { setStatus((await api('/api/comfy/start', {})).message, false, true); loadStatus(); }
-  catch (e) { setStatus(e.message, true); }
+  try { $('xSetupNote').textContent = (await api('/api/comfy/start', {})).message + '…'; loadStatus(); }
+  catch (e) { $('xSetupNote').textContent = e.message; }
   finally { $('xSetupStart').disabled = false; }
 };
 let comfyReachable = null;
@@ -880,11 +977,12 @@ window.addEventListener('focus', () => { if (!X.running && !X.settingsSaving) lo
 if (localStorage.getItem('shpx-land') === '0') X.land = false;
 X.modeLoading=true;xButtons(); xSyncSize(); xInfo(); xDraw();
 async function initializeCrop() {
-  const mode=new URLSearchParams(location.search).get('mode');
+  let saved = null; try { saved = localStorage.getItem('shp-aifill-view'); } catch (e) {}
+  const mode=new URLSearchParams(location.search).get('mode') || saved;
   X.modeLoading=false;
   if(mode==='patch')await setCropMode('patch');
   else {X.modeLoading=true;try{await loadPresets();}finally{X.modeLoading=false;xButtons();xInfo();}}
-  X.initialized=true;
+  X.initialized=true; renderTabs();
   if(parent!==window)parent.postMessage({type:'shp-crop-ready'},location.origin);
 }
 loadConnection().then(loadList).catch(e => setStatus(e.message, true)); initializeCrop(); loadSetup();

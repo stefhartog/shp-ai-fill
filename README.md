@@ -14,7 +14,8 @@ Local Crop & Expand and Patch Fill for portrait photography, run through your ow
   <a href="docs/images/patch-fill.png"><img src="docs/images/patch-fill.png" alt="Patch Fill mask-painting view" width="48%"></a>
 </p>
 
-Choose the **connection** at the left of the bar:
+The window has three tabs: **Crop & Expand**, **Patch Fill** and **Settings & Info** (theme, connection,
+ComfyUI setup check, About). Choose the **connection** in Settings & Info:
 
 - **PhotoCraft** (default): Get Image takes the active PhotoCraft document (merged); Send Result
   grows its canvas and adds the generated area as one layer (one undo step).
@@ -71,10 +72,10 @@ installed in `%LOCALAPPDATA%\Programs\shp-ai-fill` (Windows) or `~/.local/share/
 top of [install.ps1](install.ps1) and [install.sh](install.sh). The installer never replaces a
 shortcut or launcher file it did not write.
 
-After the first start, open **Setup check** at the bottom of the left panel (it opens by itself
-while no method is ready): it shows whether ComfyUI is reachable (with a button to start a local
-one), whether the seam node is loaded, which nodes or model files each method still lacks, and
-whether PhotoCraft is paired.
+After the first start, open **Settings & Info** (it opens by itself while no method is ready): its
+ComfyUI card shows whether ComfyUI is reachable (with a button to start a local one), whether the
+seam node is loaded, which nodes or model files each method still lacks, and whether PhotoCraft is
+paired.
 
 ## Run from a checkout
 

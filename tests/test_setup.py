@@ -78,13 +78,27 @@ class SetupCheckTests(unittest.TestCase):
         self.assertEqual(result["connection"], "standalone")
         self.assertEqual(result["photocraft"]["code"], "standalone")
 
-    def test_page_has_setup_panel(self):
+    def test_page_has_tabs_and_settings_view(self):
         page = (ROOT / "src" / "shp_ai_fill" / "ui" / "index.html").read_text(encoding="utf-8")
-        self.assertIn('id="xSetup"', page)
+        for view in ("expand", "patch", "settings"):
+            self.assertIn(f'id="tab-{view}" role="tab"', page)
+        settings = page[page.index('<section id="settingsView"'):page.index('<div id="app"')]
+        # General settings live in Settings & Info, not in the work view's bar.
+        for element in ('id="themeSettings"', 'id="xConnection"', 'id="xSetup"', 'id="aboutFacts"'):
+            self.assertIn(element, settings)
+        self.assertEqual(page.count('id="xConnection"'), 1)
         self.assertIn("api('/api/setup'", page)
         self.assertIn("api('/api/comfy/start'", page)
-        # The AI SETTINGS group must stay the first <details>: mode switching looks it up that way.
-        self.assertLess(page.index("<summary>AI SETTINGS</summary>"), page.index('id="xSetup"'))
+        # Mode switching finds the AI SETTINGS group as the first details.crop-section.
+        self.assertEqual(page.index('<details class="crop-section"'),
+                         page.rindex('<details class="crop-section"', 0, page.index("<summary>AI SETTINGS</summary>")))
+        self.assertEqual(page.count('<details class="crop-section"'), 1)
+
+    def test_setup_reports_version_and_data_folder(self):
+        with patch.object(C.X, "COMFY_URL", "http://127.0.0.1:9"):
+            app = C.api_setup({})["app"]
+        self.assertEqual(app["data"], str(C.DATA))
+        self.assertTrue(app["version"])
 
 
 class ConfigureTests(unittest.TestCase):

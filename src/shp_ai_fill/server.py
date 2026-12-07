@@ -416,6 +416,14 @@ SETUP_METHODS = (("expand", "flux2", "Crop & Expand: FLUX.2 dev"),
                  ("patch", "flux1_fill", "Patch Fill: FLUX.1 Fill"))
 
 
+def app_version():
+    try:
+        from importlib.metadata import version
+        return version("shp-ai-fill")
+    except Exception:  # running from a tree that is not installed
+        return "unknown"
+
+
 def api_setup(req):
     """First-start checklist: ComfyUI reachable (or startable here), each method's nodes and models, PhotoCraft."""
     try:
@@ -439,7 +447,8 @@ def api_setup(req):
                       "folder": str(COMFY_DIR),
                       "startable": local and not busy and comfy_command(COMFY_DIR, u.port or 8188) is not None},
             "node": info is not None and "SeamColorCorrect" in info,
-            "methods": methods, "connection": connection(), "photocraft": setup_photocraft()}
+            "methods": methods, "connection": connection(), "photocraft": setup_photocraft(),
+            "app": {"version": app_version(), "data": str(DATA)}}
 
 
 def setup_photocraft():
