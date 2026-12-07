@@ -39,9 +39,12 @@ Open the local address printed at startup (default `http://127.0.0.1:8768`). AI 
 app: there is no desktop window or tray icon. If ComfyUI is installed locally but not running,
 the page can start it.
 
-Settings, presets and results are stored where SHP Portrait Tools kept them
-(`~/.local/share/shp-photocraft-tools/crop`, or `$SHPC_DATA`), so existing AI Fill data keeps
-working. The `SHPC_*` and `SHP_PC_*` environment variables are unchanged.
+Settings, presets and results are stored in `~/.local/share/shp-ai-fill` (Windows:
+`%LOCALAPPDATA%\shp-ai-fill`), or `$SHPC_DATA`. On first start, `shp-ai-fill` moves an existing
+AI Fill folder from SHP Portrait Tools (`shp-photocraft-tools/crop`) there; if the move is refused
+because files are in use, the old folder keeps being used until the next start. PhotoCraft's control
+folder (`shp-photocraft-tools/crop` under the config folder) keeps its name. The `SHPC_*` and
+`SHP_PC_*` environment variables are unchanged.
 
 ## Tests
 

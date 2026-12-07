@@ -11,10 +11,10 @@ dependencies = [
 ]
 
 [project.scripts]
-shp-ai-fill = "shp_ai_fill.server:main"
+shp-ai-fill = "shp_ai_fill.app:main"
 # Old command names, kept for one release; remove after the next tagged release.
-shp-photocraft-crop = "shp_ai_fill.server:main"
-shpcrop = "shp_ai_fill.server:main"
+shp-photocraft-crop = "shp_ai_fill.app:main"
+shpcrop = "shp_ai_fill.app:main"
 
 [build-system]
 requires = ["hatchling"]

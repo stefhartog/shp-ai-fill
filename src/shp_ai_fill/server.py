@@ -5,7 +5,7 @@ Then open http://127.0.0.1:8768. The server only listens on 127.0.0.1.
 
 Pictures come from PhotoCraft (Get from PhotoCraft: the active document, merged) or from the --dir folders. Send to
 PhotoCraft grows that document's canvas and adds the generated area as one layer (one undo step). Save writes the
-expanded picture as PNG to $SHPC_DATA/results (default ~/.local/share/shp-photocraft-tools/crop/results).
+expanded picture as PNG to $SHPC_DATA/results (default ~/.local/share/shp-ai-fill/results).
 """
 import argparse
 import datetime
@@ -31,7 +31,7 @@ from . import expand as X
 from . import photocraft_bridge as PCB
 
 HTML = Path(__file__).resolve().parent / "ui" / "index.html"
-DATA = module_data("SHPC_DATA", "crop")
+DATA = module_data("SHPC_DATA")
 SETTINGS_FILE = DATA / "settings.json"
 PRESETS_FILE = DATA / "presets.json"
 IMG_EXT = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp"}
