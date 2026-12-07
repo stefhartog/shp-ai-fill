@@ -1,6 +1,6 @@
 # Transition plan: AI Fill as a standalone app
 
-Status: **plan, nothing implemented yet** (2026-12-07). Follows the route shp-portrait-tools took after the split
+Status: **Phase 1 done** (2026-12-07, branch `standalone-phase1-rename`); Phases 2–4 planned. Follows the route shp-portrait-tools took after the split
 (its `TRANSITION-install-and-split.md` and commits `76416e4..cacca64`), adapted to AI Fill.
 
 ## Decisions
@@ -25,7 +25,7 @@ user's ComfyUI), no models to fetch, no CUDA wheels. The installer and checks ar
 - portrait-tools' `editor_handoff.py` still resolves PhotoCraft settings through the `SHPC`/`crop` namespace.
 - Output filename suffixes of saved results (users' files and scripts may match them).
 
-## Phase 1: Rename internals (one commit per step, tests green)
+## Phase 1: Rename internals (one commit per step, tests green) — done
 
 The Python package is already `shp_ai_fill`.
 
