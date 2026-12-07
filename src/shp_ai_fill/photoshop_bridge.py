@@ -1,17 +1,22 @@
-"""Get Image (and, later, Send Result) through the paired AI Fill Connector panel in Photoshop.
+"""Get Image and Send Result through the paired AI Fill Connector panel in Photoshop.
 
-The panel reads a temporary 8-bit sRGB copy of the active document (Photoshop does the colour conversion) and
+Get: the panel reads a temporary 8-bit sRGB copy of the active document (Photoshop does the colour conversion) and
 uploads it as packed RGB through the broker (`shared/photoshop.py`). The document itself is never converted.
+Send: the panel downloads the result layer (RGBA, sRGB), builds it in a temporary document converted to the
+document's mode, profile and depth, then changes the canvas by the signed margins and adds the layer as one history
+step. It refuses when the document changed since Get.
 """
 
 from pathlib import Path
 
+import numpy as np
 from PIL import Image
 
 from shp_ai_fill.shared.photocraft import ControlError
 from shp_ai_fill.shared.photoshop import IDENTIFIER, MAX_PIXELS
 
 CAPTURE = "capture-srgb8-v1"
+SEND = "expand-rgba8-v1"
 
 
 def _document(doc):
@@ -59,3 +64,37 @@ class Bridge:
             return out, doc
 
         return self.broker.execute("capture", {}, finish=finish)
+
+    def send_patch(self, layer_rgba, doc):
+        return self.send_expand(layer_rgba, doc, (0, 0, 0, 0), name="SHP AI Fill Patch Fill")
+
+    def send_expand(self, layer_rgba, doc, margins, name="SHP AI Fill Crop & Expand"):
+        """Change the canvas by signed margins (positive grows) and add `layer_rgba` as one history step."""
+        if SEND not in self.broker.capabilities:
+            raise ControlError("This AI Fill Connector cannot send results yet; load the updated connector in "
+                               "Photoshop and reconnect it")
+        layer = np.ascontiguousarray(layer_rgba, dtype=np.uint8)
+        if layer.ndim != 3 or layer.shape[2] != 4:
+            raise ValueError("the result layer must be RGBA")
+        height, width = layer.shape[:2]
+        left, top, right, bottom = (int(m) for m in margins)
+        if not 0 < width * height <= MAX_PIXELS:
+            raise ControlError("The result is larger than Photoshop transfers allow (40 megapixels)")
+        source = _document(doc)
+        if (source["width"], source["height"]) != (width - left - right, height - top - bottom):
+            raise ControlError(f"the document was {source['width']}x{source['height']} at Get Image but the result "
+                               f"started from {width - left - right}x{height - top - bottom}: get the picture again")
+        params = {"doc": {key: source[key] for key in ("index", "name", "width", "height", "marker", "capture")},
+                  "margins": [left, top, right, bottom], "width": width, "height": height, "name": name,
+                  "bytes": layer.nbytes}
+
+        def prepare(job):
+            job.blob("layer").write_bytes(layer.tobytes())
+
+        def finish(job, result):
+            if not isinstance(result, dict) or result.get("sent") is not True:
+                raise ControlError("Photoshop did not confirm the result; inspect the document before sending again")
+            return {"layer": result.get("layer"), "document": result.get("document") or source["name"],
+                    "width": width, "height": height}
+
+        return self.broker.execute("expand", params, prepare=prepare, finish=finish)

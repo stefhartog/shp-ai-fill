@@ -1,4 +1,4 @@
-"""Photoshop connection: pairing broker, server wiring, Get Image and the plugin's fixed address.
+"""Photoshop connection: pairing broker, server wiring, Get Image, Send Result and the plugin's fixed address.
 
 Host-free: never connects to desktop Photoshop. The broker tests are copied from shp-portrait-tools.
 """
@@ -284,7 +284,13 @@ class ServerTests(unittest.TestCase):
         return {"index": 7, "name": "Portrait 1.psd", "width": width, "height": height, "mode": "RGBColorMode",
                 "depth": 16, "profile": "Adobe RGB (1998)", "marker": "[7]", "capture": "123-abc"}
 
-    def test_get_image_loads_the_srgb_copy_and_send_is_refused_until_built(self):
+    def get(self, picture):
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(C.api_fetch, {})
+            self.panel(picture, self.document(*picture.size))
+            return future.result()
+
+    def test_get_image_loads_the_srgb_copy(self):
         from PIL import Image
         self.broker.hello("test-session", PROTOCOL, [PSB.CAPTURE])
         picture = Image.new("RGB", (40, 30), (200, 120, 40))
@@ -297,11 +303,6 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(result["pc_doc"]["name"], "Portrait 1.psd")
         self.assertEqual(C.STATE["source_kind"], "photoshop")
         self.assertEqual(list(C.STATE["img"].getdata()), list(picture.getdata()))
-        C.STATE["job"].result = {"canvas": picture, "layer": picture.convert("RGBA"), "margins": (0, 0, 0, 0)}
-        with self.assertRaisesRegex(ValueError, "not built yet"):
-            C.api_send_result({})
-        with self.assertRaisesRegex(ValueError, "not built yet"):
-            C.api_send({})
         C.api_connection({"connection": "photocraft"})
         self.assertIsNone(C.STATE["source_kind"])
 
@@ -319,6 +320,61 @@ class ServerTests(unittest.TestCase):
                 with self.assertRaisesRegex(ControlError, message):
                     future.result()
         self.assertIs(C.STATE["img"], sentinel)
+
+    def test_send_result_hands_the_layer_and_signed_margins_to_the_panel(self):
+        import numpy as np
+        from PIL import Image
+        self.broker.hello("test-session", PROTOCOL, [PSB.CAPTURE, PSB.SEND])
+        self.get(Image.new("RGB", (40, 30)))
+        layer = np.zeros((34, 50, 4), np.uint8)  # grow left 12 and bottom 6, crop right 2 and top 2
+        layer[..., 0], layer[..., 3] = np.arange(50, dtype=np.uint8), 255
+        C.STATE["job"].result = {"canvas": Image.new("RGB", (50, 34)), "layer": Image.fromarray(layer, "RGBA"),
+                                 "margins": (12, -2, -2, 6)}
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(C.api_send_result, {})
+            job = poll(self, self.broker)
+            self.assertEqual(job["kind"], "expand")
+            params = job["params"]
+            self.assertEqual((params["margins"], params["width"], params["height"]), ([12, -2, -2, 6], 50, 34))
+            self.assertEqual((params["doc"]["capture"], params["doc"]["width"]), ("123-abc", 40))
+            self.assertEqual(params["name"], "SHP AI Fill Crop & Expand")
+            data = b"".join(self.broker.download(job["request"], "layer", offset, 50 * 4 * 10)
+                            for offset in range(0, layer.nbytes, 50 * 4 * 10))
+            self.assertEqual(data, layer.tobytes())
+            self.broker.reply(job["request"], {"result": {"document": "Portrait 1.psd", "layer": 12, "sent": True}})
+            self.assertEqual(future.result(), {"sent": True, "layer": 12, "document": "Portrait 1.psd",
+                                               "width": 50, "height": 34})
+
+    def test_send_result_refusals(self):
+        import numpy as np
+        from PIL import Image
+        self.broker.hello("test-session", PROTOCOL, [PSB.CAPTURE, PSB.SEND])
+        self.get(Image.new("RGB", (40, 30)))
+        layer = Image.fromarray(np.zeros((30, 40, 4), np.uint8), "RGBA")
+        C.STATE["job"].result = {"canvas": Image.new("RGB", (40, 30)), "layer": layer, "margins": (0, 0, 0, 0),
+                                 "mode": "patch"}
+        with ThreadPoolExecutor(max_workers=1) as pool:  # the panel's own refusal reaches the page
+            future = pool.submit(C.api_send_result, {})
+            job = poll(self, self.broker)
+            self.assertEqual(job["params"]["name"], "SHP AI Fill Patch Fill")
+            self.broker.reply(job["request"], {"error": "The document changed since Get Image; Get Image again."})
+            with self.assertRaisesRegex(ControlError, "changed since Get Image"):
+                future.result()
+        with patch.object(self.broker, "execute", side_effect=AssertionError("no command expected")):
+            C.STATE["job"].result.update(mode="expand", margins=(1, 0, 0, 0))  # does not fit the Get Image document
+            with self.assertRaisesRegex(ControlError, "get the picture again"):
+                C.api_send_result({})
+            self.broker.capabilities = frozenset([PSB.CAPTURE])
+            with self.assertRaisesRegex(ControlError, "cannot send results yet"):
+                C.api_send_result({})
+            self.broker.last_seen = -100
+            with self.assertRaisesRegex(ValueError, "Photoshop is disconnected"):
+                C.api_send_result({})
+            self.broker.last_seen = time.monotonic()
+            C.api_connection({"connection": "standalone"})
+            C.STATE["source_kind"] = "photoshop"
+            with self.assertRaisesRegex(ValueError, "choose Photoshop"):
+                C.api_send_result({})
 
     def test_panel_without_get_image_is_asked_to_update(self):
         with patch.object(self.broker, "execute", side_effect=AssertionError("no command expected")):

@@ -715,7 +715,7 @@ async function loadList() {
 }
 const CONNECTION_NOTES = {
   photocraft: 'PhotoCraft: Get Image takes the active PhotoCraft document (merged); Send Result grows its canvas and adds the generated area as one layer, in one undo step.',
-  photoshop: 'Photoshop (Windows): Get Image and Send Result go through the AI Fill Connector panel in Photoshop. Send Result to Photoshop is not built yet.',
+  photoshop: 'Photoshop (Windows): Get Image and Send Result go through the AI Fill Connector panel in Photoshop. Send Result changes the canvas of that document and adds the generated area as one layer, in one undo step. Send again only after a new Get Image.',
   standalone: 'Standalone: Get Image opens a local picture; Send Result saves a numbered PNG beside it and never overwrites.'};
 function connectionNote(error) { $('xConnectionNote').textContent = error || CONNECTION_NOTES[X.connection] || ''; }
 function showConnection(r) {

@@ -259,7 +259,7 @@ class Broker:
     def download(self, request_id, name, offset, length=CHUNK):
         with self.lock:
             job = self._job(request_id)
-            if job.kind != "apply":
+            if job.kind != "expand":  # Portrait Tools: "apply"; AI Fill sends its result with "expand"
                 raise ValueError("Not a layer import")
             path = job.blob(name)
             if (not path.is_file() or offset < 0 or offset >= path.stat().st_size

@@ -1,7 +1,8 @@
 "use strict";
 /* AI Fill Connector: pairs with the local AI Fill server and runs its jobs in Photoshop.
    Copied from shp-portrait-tools' Skin Tools Connector (connection, pairing, polling and the no-replay guard);
-   the Skin Tools capture/apply jobs are replaced by AI Fill's own: "status" and "capture" (Get Image). */
+   the Skin Tools capture/apply jobs are replaced by AI Fill's own: "status", "capture" (Get Image) and
+   "expand" (Send Result). */
 const ps = require("photoshop"), uxp = require("uxp");
 const P = require("./protocol.js");
 const BASE = "http://localhost:18768/api/photoshop/";
@@ -31,6 +32,7 @@ async function request(route, value, bytes) {
         const text = await response.text();
         throw new Error(`AI Fill HTTP ${response.status}: ${text.slice(0, 1000)}`);
     }
+    if (route.startsWith("chunk?") && options.method === "GET") return response.arrayBuffer();
     return response.json();
 }
 
@@ -116,6 +118,139 @@ async function capture(job) {
     return {doc: {...info, marker: before, capture: id}};
 }
 
+/* The document of an earlier Get, unchanged since: anything else must be got again before sending. */
+function target(source) {
+    const capture = captures.get(source.capture);
+    P.check(capture && source.marker === capture.marker && source.index === capture.info.index &&
+        source.width === capture.info.width && source.height === capture.info.height,
+        "This result belongs to an older Get Image; Get Image again.");
+    const doc = Array.from(ps.app.documents).find(item => item.id === source.index);
+    P.check(doc, "The document of this Get Image was closed.");
+    P.check(marker(doc) === capture.marker, "The document changed since Get Image; Get Image again before sending.");
+    return doc;
+}
+
+const MODES = () => ({
+    [ps.constants.DocumentMode.CMYK]: ps.constants.ChangeMode.CMYK,
+    [ps.constants.DocumentMode.LAB]: ps.constants.ChangeMode.LAB,
+    [ps.constants.DocumentMode.GRAYSCALE]: ps.constants.ChangeMode.GRAYSCALE
+});
+
+/* Send Result: build the layer in a temporary 8-bit sRGB document, convert that document to the target's mode,
+   profile and depth (so copying the layer needs no conversion), then in one history step of the target change
+   its canvas by the signed margins (grow first, then crop) and copy the layer in at the same position. */
+async function expand(job) {
+    const params = job.params || {};
+    const source = params.doc || {}, margins = params.margins, width = params.width, height = params.height;
+    P.check(Array.isArray(margins) && margins.length === 4 && margins.every(Number.isInteger),
+        "Invalid canvas margins.");
+    P.dimensions(width, height);
+    const [left, top, right, bottom] = margins;
+    P.check(width - left - right === source.width && height - top - bottom === source.height,
+        "The result does not fit the document of this Get Image.");
+    P.check(typeof params.name === "string" && params.name.length > 0 && params.name.length <= 120,
+        "Invalid layer name.");
+    P.check(params.bytes === width * height * 4, "Invalid result size.");
+    await ps.core.executeAsModal(async context => {
+        P.check(!context.isCancelled, "AI Fill Send Result cancelled.");
+        target(source);
+    }, {commandName: "Check AI Fill Send Result", timeOut: 1});
+
+    const rows = P.rows(width, 4, 8), stride = width * 4, tiles = [];
+    for (let y = 0; y < height; y += rows) {
+        P.check(connected, "Connection to AI Fill lost; nothing was sent.");
+        const count = Math.min(rows, height - y), length = count * stride;
+        const bytes = await request(`chunk?request=${job.request}&name=layer&offset=${y * stride}&length=${length}`);
+        P.check(bytes.byteLength === length, "The result arrived incomplete; nothing was sent.");
+        tiles.push({y, count, data: new Uint8Array(bytes)});
+        status(`Receiving the result ${Math.round((y + count) / height * 100)}%`);
+    }
+
+    const result = await ps.core.executeAsModal(async context => {
+        P.check(!context.isCancelled, "AI Fill Send Result cancelled.");
+        const doc = target(source), previous = ps.app.activeDocument;
+        let temp, registered = false, history = null, committed = false, failure;
+        try {
+            temp = await ps.app.documents.add({width, height, resolution: doc.resolution,
+                mode: ps.constants.NewDocumentMode.RGB, fill: ps.constants.DocumentFill.TRANSPARENT,
+                profile: SRGB, depth: 8, name: "AI Fill result"});
+            P.check(temp && temp.id !== doc.id, "Photoshop did not create the temporary result document.");
+            await context.hostControl.registerAutoCloseDocument(temp.id);
+            registered = true;
+            P.check(temp.layers.length === 1, "The temporary result document is not empty.");
+            const piece = temp.layers[0];
+            piece.name = params.name;
+            for (const [index, tile] of tiles.entries()) {
+                P.check(!context.isCancelled, "AI Fill Send Result cancelled.");
+                const image = await ps.imaging.createImageDataFromBuffer(tile.data, {width, height: tile.count,
+                    components: 4, chunky: true, colorSpace: "RGB", colorProfile: SRGB});
+                try {
+                    await ps.imaging.putPixels({documentID: temp.id, layerID: piece.id, imageData: image,
+                        replace: index === 0, targetBounds: {left: 0, top: tile.y}});
+                } finally { image.dispose(); }
+            }
+            const mode = MODES()[doc.mode];
+            P.check(mode || doc.mode === ps.constants.DocumentMode.RGB,
+                "Send Result supports RGB, CMYK, Lab and Grayscale documents.");
+            if (mode) await temp.changeMode(mode);
+            if (doc.colorProfileName && doc.colorProfileName !== temp.colorProfileName)
+                await temp.convertProfile(doc.colorProfileName, ps.constants.Intent.RELATIVECOLORIMETRIC, true);
+            if (temp.bitsPerChannel !== doc.bitsPerChannel) temp.bitsPerChannel = doc.bitsPerChannel;
+            const expected = temp.layers[0].bounds;
+
+            ps.app.activeDocument = doc;
+            history = await context.hostControl.suspendHistory({documentID: doc.id, name: params.name});
+            const A = ps.constants.AnchorPosition;
+            const grow = value => Math.max(value, 0), shrink = value => Math.max(-value, 0);
+            if (grow(left)) await doc.resizeCanvas(doc.width + grow(left), doc.height, A.TOPRIGHT);
+            if (grow(right)) await doc.resizeCanvas(doc.width + grow(right), doc.height, A.TOPLEFT);
+            if (grow(top)) await doc.resizeCanvas(doc.width, doc.height + grow(top), A.BOTTOMLEFT);
+            if (grow(bottom)) await doc.resizeCanvas(doc.width, doc.height + grow(bottom), A.TOPLEFT);
+            if (shrink(left) || shrink(top) || shrink(right) || shrink(bottom))
+                await doc.crop({left: shrink(left), top: shrink(top),
+                    right: doc.width - shrink(right), bottom: doc.height - shrink(bottom)});
+            P.check(doc.width === width && doc.height === height,
+                `Photoshop made the canvas ${doc.width} x ${doc.height} instead of ${width} x ${height}.`);
+            const layer = await temp.layers[0].duplicate(doc, ps.constants.ElementPlacement.PLACEATBEGINNING);
+            P.check(layer && Number.isInteger(layer.id), "Photoshop did not copy the result layer.");
+            if (doc.layers[0].id !== layer.id) await layer.move(doc.layers[0], ps.constants.ElementPlacement.PLACEBEFORE);
+            const bounds = layer.bounds, dx = expected.left - bounds.left, dy = expected.top - bounds.top;
+            if (dx || dy) await layer.translate(dx, dy);
+            const placed = layer.bounds;
+            P.check(placed.left === expected.left && placed.top === expected.top &&
+                placed.right === expected.right && placed.bottom === expected.bottom,
+                "Photoshop placed the result layer in the wrong position.");
+            P.check(!context.isCancelled, "AI Fill Send Result cancelled.");
+            await context.hostControl.resumeHistory(history, true);
+            committed = true;
+            return {document: doc.name, layer: layer.id, sent: true};
+        } catch (error) {
+            failure = error;
+            throw error;
+        } finally {
+            let rollback;
+            if (history && !committed) {
+                try { await context.hostControl.resumeHistory(history, false); }
+                catch (error) { rollback = error; }
+            }
+            if (temp && !context.isCancelled) {
+                try {
+                    await temp.closeWithoutSaving();
+                    if (registered) await context.hostControl.unregisterAutoCloseDocument(temp.id);
+                } catch (error) { rollback = rollback || error; }
+            }
+            if (Array.from(ps.app.documents).some(item => item.id === doc.id)) ps.app.activeDocument = doc;
+            else if (previous && Array.from(ps.app.documents).some(item => item.id === previous.id))
+                ps.app.activeDocument = previous;
+            if (rollback)
+                throw new Error(`${failure ? failure.message + ". " : ""}${committed ? "The result was added, but" :
+                    "Undoing the partial send"} failed: ${rollback.message}. Inspect the document before sending again.`);
+        }
+    }, {commandName: "AI Fill Send Result", timeOut: 1});
+    captures.delete(source.capture);  // the document changed: a further send needs a new Get Image
+    return result;
+}
+
 async function perform(job) {
     P.check(job.protocol === P.VERSION && job.session === session && P.identifier.test(job.request),
         "Invalid command identity.");
@@ -131,6 +266,7 @@ async function perform(job) {
             }, {commandName: "Check AI Fill document", timeOut: 1});
             value = {result: {doc}};
         } else if (job.kind === "capture") value = {result: await capture(job)};
+        else if (job.kind === "expand") value = {result: await expand(job)};
         else throw new Error("This AI Fill Connector does not support that command; update the connector.");
     } catch (error) {
         console.error(error);
@@ -217,7 +353,9 @@ async function loop() {
                 const value = await perform(job);
                 // Never replay a mutation on a lost reply. AI Fill exposes request status for inspection.
                 await request("reply", {request: job.request, value});
-                status(value.error || "Connected to AI Fill. Use Get Image in AI Fill.");
+                status(value.error || (job.kind === "expand"
+                    ? "Sent. Use Get Image again before sending another result."
+                    : "Connected to AI Fill. Use Get Image in AI Fill."));
             }
             await waitForNextPoll();
         }
@@ -253,7 +391,7 @@ async function connect(automatic = false) {
             status("Not paired with AI Fill yet. In AI Fill choose the Photoshop connection, create a pairing code and enter it here.");
             return;
         }
-        await request("hello", {session, protocol: P.VERSION, capabilities: ["capture-srgb8-v1"]});
+        await request("hello", {session, protocol: P.VERSION, capabilities: ["capture-srgb8-v1", "expand-rgba8-v1"]});
         if (panelUnloaded || !autoConnectEnabled) return;
         connected = true;
         retryDelay = 1000;

@@ -6,8 +6,8 @@ Then open http://127.0.0.1:8768. The server only listens on 127.0.0.1.
 The connection (PhotoCraft, Photoshop or Standalone, saved in $AIFILL_DATA/connection.json) decides where pictures
 come from. PhotoCraft: Get Image takes the active document (merged); Send Result grows that document's canvas and adds
 the generated area as one layer (one undo step). Photoshop (Windows): the paired "AI Fill Connector" panel talks to
-this server's /api/photoshop/ routes (shared/photoshop.py); Get Image reads an sRGB copy of the active document
-(photoshop_bridge.py); Send Result through it is not built yet. Standalone: Get Image opens a local file (desktop file chooser, or the
+this server's /api/photoshop/ routes (shared/photoshop.py); Get Image reads an sRGB copy of the active document and
+Send Result changes its canvas and adds the layer as one history step (photoshop_bridge.py). Standalone: Get Image opens a local file (desktop file chooser, or the
 --dir folders in a plain browser); Send Result saves a numbered PNG beside it.
 """
 import argparse
@@ -331,8 +331,6 @@ def api_send(req):
         raise ValueError("generate a result first")
     if STATE["doc"] is None:
         raise ValueError("get a picture from PhotoCraft first")
-    if STATE.get("source_kind") == "photoshop":
-        raise ValueError("Send Result to Photoshop is not built yet; Save keeps the result in the data folder")
     if res.get("mode") == "patch":
         return {"sent": True, **bridge().send_patch(np.asarray(res["layer"], np.uint8), STATE["doc"])}
     return {"sent": True, **bridge().send_expand(np.asarray(res["layer"], np.uint8), STATE["doc"], res["margins"])}
@@ -360,7 +358,9 @@ def api_send_result(req):
     if STATE.get("source_kind") == "photoshop":
         if connection() != "photoshop":
             raise ValueError("this picture came from Photoshop; choose Photoshop as the connection to send it")
-        raise ValueError("Send Result to Photoshop is not built yet; Save keeps the result in the data folder")
+        if not photoshop_broker().connected():
+            raise ValueError("Photoshop is disconnected; open the AI Fill Connector panel to send this picture")
+        return api_send(req)
     if STATE.get("source_kind") == "photocraft":
         if connection() == "standalone":
             raise ValueError("this picture came from PhotoCraft; choose PhotoCraft as the connection to send it")
