@@ -5,7 +5,7 @@ SHP AI Fill installer for Windows (current user, no administrator rights).
 
 With options (a specific release, your ComfyUI folder and its seam node, a Desktop shortcut, no launch at the end):
 
-    & ([scriptblock]::Create((irm https://github.com/stefhartog/shp-ai-fill/releases/latest/download/install.ps1))) -Version v0.2.1 -ComfyDir D:\ComfyUI_windows_portable -InstallNode -Desktop -NoLaunch
+    & ([scriptblock]::Create((irm https://github.com/stefhartog/shp-ai-fill/releases/latest/download/install.ps1))) -Version v0.2.2 -ComfyDir D:\ComfyUI_windows_portable -InstallNode -Desktop -NoLaunch
 
 Run it again to update to the newest release. It:
   1. checks for the WebView2 runtime (the desktop window);
