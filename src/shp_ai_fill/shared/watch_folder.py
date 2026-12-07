@@ -107,7 +107,7 @@ class WatchFolder:
                 raise ValueError("the watch folder must be a real directory, not a link")
             identity = info.st_dev, info.st_ino
             if self.identity is not None and self.identity != identity:
-                raise ValueError("watch folder changed; restart Tools before importing from it")
+                raise ValueError("watch folder changed; restart AI Fill before importing from it")
             self.identity = identity
             return fd
         except BaseException:

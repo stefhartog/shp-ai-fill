@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>SHP Portrait Tools — AI Fill</title>
+<title>SHP AI Fill</title>
 <link rel="stylesheet" href="static/shp-ui.css">
 <script src="static/theme.js"></script>
 <script src="static/lifecycle.js" defer></script>
@@ -503,7 +503,7 @@ async function xGet() {
     let path = null;
     if (!connection.connected) {
       if (connection.code === 'authentication') throw new Error(connection.message);
-      if (!window.__shpNativeFileDialog) throw new Error('Local Open needs the Tools desktop window. In a standalone browser, use the --dir file list; Send Result then saves beside that source.');
+      if (!window.__shpNativeFileDialog) throw new Error('Local Open needs the AI Fill desktop window. In a standalone browser, use the --dir file list; Send Result then saves beside that source.');
       path = window.prompt('SHP_OPEN_IMAGE_V1');
       if (!path) return;
     }
@@ -555,7 +555,7 @@ async function pollCropWatchFolder() {
   } finally { pollCropWatchFolder.timer = setTimeout(pollCropWatchFolder, 3000); }
 }
 function xTransferTitles() {
-  $('xGet').title = X.pcConnected === false ? 'Open a local image (Tools desktop native file chooser).' : 'Get the active PhotoCraft document; if disconnected, open a local image in the Tools desktop.';
+  $('xGet').title = X.pcConnected === false ? 'Open a local image (AI Fill desktop native file chooser).' : 'Get the active PhotoCraft document; if disconnected, open a local image in the AI Fill desktop window.';
   $('xSend').title = X.sourceKind === 'local' ? 'Save the selected full-resolution result as a numbered PNG beside the source; never overwrite.' : 'Send the selected generated layer to PhotoCraft; only expansion results resize its canvas.';
 }
 async function xRun() {
@@ -800,7 +800,7 @@ async function loadPresets() {
   try { Object.assign(presets, await api('/api/presets', {mode:X.mode}));X.presetsReady=true; }
   catch (e) {
     X.presetsReady=false;X.ready=false;$('presetSel').replaceChildren(new Option('Presets unavailable',''));
-    xButtons();xInfo();setStatus('Could not load presets. Reload Tools to retry: '+e.message,true);return;
+    xButtons();xInfo();setStatus('Could not load presets. Reload AI Fill to retry: '+e.message,true);return;
   }
   fillPresetList(); await loadStatus(); presetSnapNow();
 }

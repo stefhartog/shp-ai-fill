@@ -16,7 +16,7 @@ if sys.platform == "win32":
                 return
             except OSError:
                 if time.monotonic() >= deadline:
-                    raise TimeoutError("Timed out waiting for another Tools launcher to finish") from None
+                    raise TimeoutError("Timed out waiting for another AI Fill launcher to finish") from None
                 time.sleep(0.05)
 
     def _release(handle):

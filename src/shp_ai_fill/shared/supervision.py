@@ -32,7 +32,7 @@ class OwnerControl:
     def work(self, path):
         with self.lock:
             if self.stopping:
-                raise ControlError("Module is stopping; start it again from Tools.", "stopping")
+                raise ControlError("Module is stopping; start it again from AI Fill.", "stopping")
             self.active += 1
             if path not in self.READ_ONLY:
                 self.revision += 1

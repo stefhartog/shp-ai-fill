@@ -14,12 +14,12 @@ def detect_config():
 class Bridge(BaseBridge):
     env_prefix = "SHPC"
     module = "crop"
-    app_name = "SHP Portrait Tools — AI Fill"
+    app_name = "SHP AI Fill"
 
     def send_patch(self, layer_rgba, doc):
-        return self.send_expand(layer_rgba, doc, (0, 0, 0, 0), name="SHP Portrait Tools Patch Fill", resize=False)
+        return self.send_expand(layer_rgba, doc, (0, 0, 0, 0), name="SHP AI Fill Patch Fill", resize=False)
 
-    def send_expand(self, layer_rgba, doc, margins, name="SHP Portrait Tools Crop & Expand", *, resize=True):
+    def send_expand(self, layer_rgba, doc, margins, name="SHP AI Fill Crop & Expand", *, resize=True):
         """Resize by signed margins and add the generated layer as one undo step."""
         h, w = layer_rgba.shape[:2]
         left, top, right, bottom = (int(m) for m in margins)

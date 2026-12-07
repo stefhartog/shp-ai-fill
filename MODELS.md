@@ -7,7 +7,7 @@ ComfyUI, its PyTorch/GPU environment, models and custom nodes are installed sepa
 
 Crop calls an external [ComfyUI](https://github.com/comfyanonymous/ComfyUI) runtime. Follow
 ComfyUI's current GPU/PyTorch installation instructions in its **own** `venv/` or `.venv/`,
-then install custom-node dependencies into that environment, not Tools' `.venv`.
+then install custom-node dependencies into that environment, not AI Fill's `.venv`.
 For **FLUX.2 dev**, use a ComfyUI revision supporting `ReferenceLatent`,
 `EmptyFlux2LatentImage` and `Flux2Scheduler`. **FLUX.1 Fill** instead uses core `UNETLoader`,
 `DualCLIPLoader` (type `flux`, device `cpu`), `InpaintModelConditioning` and `KSampler`.
@@ -34,16 +34,16 @@ test -d "$COMFY_DIR/custom_nodes" &&
 
 An existing destination must be reviewed manually; do not overwrite a working custom node
 without comparing it. The package imports only `torch` and `torch.nn.functional`, supplied
-by ComfyUI's own PyTorch environment; do not add torch to Tools' environment for this node.
+by ComfyUI's own PyTorch environment; do not add torch to AI Fill's environment for this node.
 It registers `SeamColorCorrect` with IMAGE/IMAGE/MASK inputs and an IMAGE output.
-Restart **ComfyUI**, when no generation is active, after installing the node. Tools does not
+Restart **ComfyUI**, when no generation is active, after installing the node. AI Fill does not
 perform that restart. Once ComfyUI is running, verify registration without generation:
 
 ```sh
 curl -fsS http://127.0.0.1:8188/object_info/SeamColorCorrect
 ```
 
-Use port 18788 instead for the Tools-managed instance. The JSON must contain a
+The JSON must contain a
 `SeamColorCorrect` entry; an empty object or startup import error means it has not loaded.
 Dev/Fill readiness requires this node; Klein's local seam correction does not.
 
@@ -51,7 +51,7 @@ Dev/Fill readiness requires this node; Klein's local seam correction does not.
 
 | File | ComfyUI folder | Upstream |
 |---|---|---|
-| `flux-2-klein-9b.safetensors` | `models/diffusion_models/` | [BFL FLUX.2 Klein 9B](https://huggingface.co/black-forest-labs/FLUX.2-klein-9B); choose the actual installed safetensors filename in Tools |
+| `flux-2-klein-9b.safetensors` | `models/diffusion_models/` | [BFL FLUX.2 Klein 9B](https://huggingface.co/black-forest-labs/FLUX.2-klein-9B); choose the actual installed safetensors filename in AI Fill |
 | `qwen_3_8b_fp8mixed.safetensors` | `models/text_encoders/` | [Comfy-Org Klein encoder](https://huggingface.co/Comfy-Org/flux2-klein-9B/tree/main/split_files/text_encoders) |
 | `flux2-vae.safetensors` | `models/vae/` | Same FLUX.2 VAE as dev |
 
@@ -64,13 +64,13 @@ selected; Lanczos is the default.
 Its settings are independent `klein_*` fields: 4 steps, 2 MP, feather 32,
 seam correction off and LoRA off. Optional `klein_lora_name` /
 `klein_lora_strength` select local Klein-specific weights under `models/loras`
-(strength default 1). Tools checks recognised safetensors projection widths
+(strength default 1). AI Fill checks recognised safetensors projection widths
 without allocating GPU tensors. Dev Turbo (width 6144) and FLUX.1 Turbo (3072)
 do not fit Klein 9B (4096); errors are explicit rather than silently skipping.
 Local inspection uses `AIFILL_COMFY_DIR` (default `~/ComfyUI`); unknown formats or
 external model locations fail conservatively. Compatible shapes do not prove
 training family, effectiveness or a recommended step count. Follow the adapter's
-publisher guidance and upstream licences; Tools downloads no models.
+publisher guidance and upstream licences; AI Fill downloads no models.
 
 The copied `__init__.py` is byte-identical to the existing local node at the time of copying:
 SHA-256 `f14e335bf4ffb87117f767392bb23adef07441c72678b426ca362fd362c161e8`.
@@ -103,8 +103,7 @@ Crop's model/upscaler dropdowns choose alternative installed files. FLUX.2 also 
 **Lanczos (no model)**: selecting it skips neural upscaling and does not require the upscale
 model or `UpscaleModelLoader` / `ImageUpscaleWithModel` nodes. Its existing neural upscaler
 remains the default. `AIFILL_CLIP`, `AIFILL_VAE`
-and `AIFILL_LORA` override the encoder/VAE/LoRA filenames; pass them in the Tools launch
-environment as well when using the supervisor. There is no model auto-download in Crop.
+and `AIFILL_LORA` override the encoder/VAE/LoRA filenames. There is no model auto-download in AI Fill.
 Its `/api/status` queries ComfyUI `/object_info` and reports missing nodes/models for the selected method before
 Generate is enabled; it is a presence check, not an inference/VRAM compatibility test.
 
@@ -152,9 +151,7 @@ this is not CPU-only diffusion and does not guarantee a particular GPU memory bu
 The model dropdown reflects `UNETLoader`'s files: choose genuine full FLUX.1 Fill weights,
 not another architecture or the experimental `svdq` Nunchaku weights.
 
-Standalone Crop defaults to `http://127.0.0.1:8188` (`--comfy` / `AIFILL_COMFY` override).
-For supervised use, installer `--comfy-dir /absolute/path/to/ComfyUI` configures a dedicated
-Tools-owned process on 18788 using that checkout's existing Python, nodes and models.
-Tools does not change or install that checkout. See [README.md](README.md) for launcher,
-data paths, PhotoCraft integration and browser-only alternatives.
+AI Fill defaults to `http://127.0.0.1:8188` (`--comfy` / `AIFILL_COMFY` override).
+AI Fill does not change or install that ComfyUI checkout. See [README.md](README.md) for
+data paths and PhotoCraft integration.
 

@@ -1,4 +1,4 @@
-"""SHP Portrait Tools AI Fill: local Crop & Expand and Patch Fill through ComfyUI.
+"""SHP AI Fill: local Crop & Expand and Patch Fill through ComfyUI.
 
 Run: uv run shp-ai-fill [--port 8768] [--comfy URL] [--dir pictures ...]
 Then open http://127.0.0.1:8768. The server only listens on 127.0.0.1.
@@ -513,7 +513,7 @@ class Handler(BrowserHandler, BaseHTTPRequestHandler):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="SHP Portrait Tools — AI Fill web UI")
+    ap = argparse.ArgumentParser(description="SHP AI Fill web UI")
     ap.add_argument("--port", type=int, default=8768)
     ap.add_argument("--close-with-ui", action="store_true", help="stop after the last UI tab closes (launcher use)")
     ap.add_argument("--comfy", default=None, help="ComfyUI address (default http://127.0.0.1:8188 or $AIFILL_COMFY)")
@@ -525,7 +525,7 @@ def main():
     srv = BrowserServer(("127.0.0.1", a.port), Handler, close_with_ui=a.close_with_ui,
                         busy=running, loaded=lambda: STATE["img"] is not None)
     srv.watch_folder = WatchFolder(WATCH_DIRECTORY, DATA / "inbox")
-    print(f"SHP Portrait Tools — AI Fill: http://127.0.0.1:{srv.server_port}  (Ctrl+C to stop)", flush=True)
+    print(f"SHP AI Fill: http://127.0.0.1:{srv.server_port}  (Ctrl+C to stop)", flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

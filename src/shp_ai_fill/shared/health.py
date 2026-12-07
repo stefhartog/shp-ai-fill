@@ -7,7 +7,7 @@ from pathlib import Path
 
 def identity(module, data, models=None):
     result = {
-        "application": "shp-photocraft-tools",
+        "application": "shp-ai-fill",
         "module": module,
         "package": str(Path(__file__).resolve().parent.parent),
         "python": str(Path(sys.executable).absolute()),

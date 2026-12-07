@@ -1,8 +1,8 @@
 # SHP AI Fill
 
 Local Crop & Expand and Patch Fill for portrait photography, run through your own
-[ComfyUI](https://github.com/comfyanonymous/ComfyUI) installation. AI Fill used to be part of
-[SHP Portrait Tools](https://github.com/stefhartog/shp-portrait-tools); it is now a separate app.
+[ComfyUI](https://github.com/comfyanonymous/ComfyUI) installation. It was split out of
+[SHP Portrait Tools](https://github.com/stefhartog/shp-portrait-tools) (see [PROVENANCE.md](PROVENANCE.md)).
 
 - **Crop & Expand** — reframe a picture and generate the surroundings with FLUX.2 dev,
   FLUX.1 Fill or FLUX.2 Klein. Klein has separate settings, a soft seam blend and
