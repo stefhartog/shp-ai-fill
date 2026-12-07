@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 SHP AI Fill: a local web app (stdlib HTTP server + single HTML page) that does **Crop & Expand** (outpainting) and
 **Patch Fill** (inpainting) for portraits by driving the user's own external ComfyUI over HTTP/WebSocket. It can
 get/send documents from/to PhotoCraft. It was split out of `shp-portrait-tools` (see `PROVENANCE.md`) and is being made a standalone desktop app
-in phases (`TRANSITION-standalone.md`; Phase 1, the rename, is done).
+in phases (`TRANSITION-standalone.md`; Phases 1–2 done: rename; PhotoCraft/Standalone connection, watch folder removed).
 
 Naming and compatibility rules:
 - Command `shp-ai-fill`; `shp-photocraft-crop`/`shpcrop` are aliases for one release. All three go through
@@ -39,7 +39,8 @@ use a stub ComfyUI (`StubComfy`/`stub_server` in `test_expand.py`, imported by o
 
 - `src/shp_ai_fill/server.py` — `ThreadingHTTPServer` on 127.0.0.1. POST JSON routes in the `ROUTES` dict; every
   route runs under a global `LOCK` except `NO_LOCK` (`/api/job`, `/api/cancel`, which must answer while a run is in
-  progress). Single-user in-memory `STATE` (loaded image, PhotoCraft doc, current `Job`, worker thread). Generation runs
+  progress). The connection (`photocraft` or `standalone`, `connection.json` in the data folder) gates the editor:
+  in Standalone `bridge()` raises and `/api/pc/status` reports `code: "standalone"`. Single-user in-memory `STATE` (loaded image, PhotoCraft doc, current `Job`, worker thread). Generation runs
   in a background thread; the page polls `/api/job`. Two modes (crop vs patch) keep separate settings/presets files
   (`mode_settings`, `mode_presets_path`) under `$AIFILL_DATA` (default `~/.local/share/shp-ai-fill`, or
   `%LOCALAPPDATA%\shp-ai-fill` on Windows — see `shared/platform_paths.py`).
@@ -52,7 +53,7 @@ use a stub ComfyUI (`StubComfy`/`stub_server` in `test_expand.py`, imported by o
 - `src/shp_ai_fill/photocraft_bridge.py` — subclass of `shared/photocraft/bridge.py` that sends a result back as a
   canvas resize + one layer in a single undo step.
 - `src/shp_ai_fill/shared/` — **copies** of helpers from shp-portrait-tools (lifecycle/browser-tab tracking,
-  watch folder, local output, Windows process/fs helpers, PhotoCraft client incl. Flatpak discovery). Fixes upstream are
+  local output, Windows process/fs helpers, PhotoCraft client incl. Flatpak discovery). Fixes upstream are
   not synced automatically.
 - `src/shp_ai_fill/ui/index.html` — the whole front end, no build step; shared CSS/JS from `shared/ui/` is served by
   the server.

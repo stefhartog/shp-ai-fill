@@ -3,9 +3,10 @@
 Run: uv run shp-ai-fill [--port 8768] [--comfy URL] [--dir pictures ...]
 Then open http://127.0.0.1:8768. The server only listens on 127.0.0.1.
 
-Pictures come from PhotoCraft (Get from PhotoCraft: the active document, merged) or from the --dir folders. Send to
-PhotoCraft grows that document's canvas and adds the generated area as one layer (one undo step). Save writes the
-expanded picture as PNG to $AIFILL_DATA/results (default ~/.local/share/shp-ai-fill/results).
+The connection (PhotoCraft or Standalone, saved in $AIFILL_DATA/connection.json) decides where pictures come from.
+PhotoCraft: Get Image takes the active document (merged); Send Result grows that document's canvas and adds the
+generated area as one layer (one undo step). Standalone: Get Image opens a local file (desktop file chooser, or the
+--dir folders in a plain browser); Send Result saves a numbered PNG beside it.
 """
 import argparse
 import datetime
@@ -24,8 +25,7 @@ from shp_ai_fill.shared.ui import stylesheet, theme_script
 from shp_ai_fill.shared.health import identity
 from shp_ai_fill.shared.lifecycle import BrowserHandler, BrowserServer, script
 from shp_ai_fill.shared.local_output import write_local_result
-from shp_ai_fill.shared.platform_paths import data_folder, env, watch_directory
-from shp_ai_fill.shared.watch_folder import WatchFolder, capture_target
+from shp_ai_fill.shared.platform_paths import data_folder, env
 
 from . import expand as X
 from . import photocraft_bridge as PCB
@@ -34,9 +34,10 @@ HTML = Path(__file__).resolve().parent / "ui" / "index.html"
 DATA = data_folder()
 SETTINGS_FILE = DATA / "settings.json"
 PRESETS_FILE = DATA / "presets.json"
+CONNECTION_FILE = DATA / "connection.json"
+CONNECTIONS = ("photocraft", "standalone")
 IMG_EXT = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp"}
 LOCK = threading.Lock()
-WATCH_DIRECTORY = watch_directory("SHPC_WATCH_DIRECTORY", "watchfolder_crop", "watchfolder_crop")
 DIRS = []
 BRIDGE = {"b": None}
 STATE = {"img": None, "name": None, "doc": None, "job": X.Job(), "thread": None, "seq": 0, "imgs": {}}
@@ -104,7 +105,36 @@ def mode_presets_path(req):
     return PRESETS_FILE
 
 
+def connection():
+    try:
+        selected = json.loads(CONNECTION_FILE.read_text(encoding="utf-8")).get("connection")
+    except (OSError, ValueError, AttributeError):
+        selected = None
+    return selected if selected in CONNECTIONS else "photocraft"
+
+
+def api_connection(req):
+    """Read or choose the connection. Changing it drops the PhotoCraft binding of the loaded picture."""
+    if "connection" not in req:
+        return {"connection": connection()}
+    selected = req["connection"]
+    if selected not in CONNECTIONS:
+        raise ValueError("connection must be photocraft or standalone")
+    if running():
+        raise ValueError("wait for the running generation to finish or cancel it")
+    if selected != connection():
+        CONNECTION_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = CONNECTION_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"connection": selected}), encoding="utf-8")
+        tmp.replace(CONNECTION_FILE)
+        if STATE.get("source_kind") == "photocraft":
+            STATE.update(doc=None, source_kind=None)
+    return {"connection": selected}
+
+
 def bridge():
+    if connection() == "standalone":
+        raise ValueError("Standalone has no PhotoCraft connection; choose PhotoCraft as the connection")
     if BRIDGE["b"] is None:
         BRIDGE["b"] = PCB.Bridge()
     return BRIDGE["b"]
@@ -133,7 +163,7 @@ def running():
     return STATE["thread"] is not None and STATE["thread"].is_alive()
 
 
-def api_load(req, *, target=None):
+def api_load(req):
     path = Path(req["path"]).expanduser().absolute()
     if path.suffix.lower() not in IMG_EXT or not path.is_file():
         raise ValueError(f"not an image file: {path}")
@@ -144,11 +174,6 @@ def api_load(req, *, target=None):
         rgb = X.to_srgb(im)
     directory = path.parent.stat()
     preview = jpeg_bytes(rgb, 92, 2400)
-    if target is not None:
-        if (target["identity"]["width"], target["identity"]["height"]) != rgb.size:
-            raise ValueError("export size does not match the active PhotoCraft document")
-        if capture_target(bridge()) != target:
-            raise ValueError("PhotoCraft document changed during Crop image loading")
     STATE.update(img=rgb, name=path.name, doc=None, seq=STATE["seq"] + 1, job=X.Job(),
                  path=str(path), source_kind="local", source_directory=(directory.st_dev, directory.st_ino))
     STATE["imgs"]["xorig"] = preview
@@ -157,16 +182,6 @@ def api_load(req, *, target=None):
     STATE["imgs"].pop("xresult", None)
     return {"name": path.name, "width": rgb.width, "height": rgb.height, "seq": STATE["seq"],
             "ratios": X.RATIOS, "limit": X.EXPAND_LIMIT, "source_kind": "local"}
-
-
-def load_watch_image(path, target):
-    if capture_target(bridge()) != target:
-        raise ValueError("PhotoCraft document changed before Crop image loading")
-    result = api_load({"path":str(path)}, target=target)
-    STATE["doc"] = target["document"]
-    STATE["source_kind"] = result["source_kind"] = "photocraft"
-    result["pc_doc"] = STATE["doc"]
-    return result
 
 
 def api_fetch(req):
@@ -272,6 +287,8 @@ def api_send(req):
 
 
 def api_pc_status(req):
+    if connection() == "standalone":
+        return {"connected": False, "message": "Standalone has no PhotoCraft connection.", "code": "standalone"}
     try:
         return bridge().status()
     except PCB.ControlError as error:
@@ -287,6 +304,8 @@ def api_send_result(req):
     if res is None:
         raise ValueError("generate a result first")
     if STATE.get("source_kind") == "photocraft":
+        if connection() == "standalone":
+            raise ValueError("this picture came from PhotoCraft; choose PhotoCraft as the connection to send it")
         if not api_pc_status({})["connected"]:
             raise ValueError("PhotoCraft is disconnected; reconnect to send this PhotoCraft source")
         return api_send(req)
@@ -436,7 +455,7 @@ def api_preset_delete(req):
     return d
 
 
-ROUTES = {"/api/comfy/start": api_comfy_start, "/api/comfy/free": api_comfy_free, "/api/presets": api_presets, "/api/presets/save": api_preset_save, "/api/presets/load": api_preset_load, "/api/presets/delete": api_preset_delete, "/api/select": api_select, "/api/settings": api_settings, "/api/status": api_status, "/api/load": api_load, "/api/fetch": api_fetch, "/api/run": api_run, "/api/job": api_job,
+ROUTES = {"/api/connection": api_connection, "/api/comfy/start": api_comfy_start, "/api/comfy/free": api_comfy_free, "/api/presets": api_presets, "/api/presets/save": api_preset_save, "/api/presets/load": api_preset_load, "/api/presets/delete": api_preset_delete, "/api/select": api_select, "/api/settings": api_settings, "/api/status": api_status, "/api/load": api_load, "/api/fetch": api_fetch, "/api/run": api_run, "/api/job": api_job,
           "/api/cancel": api_cancel, "/api/send": api_send, "/api/save": api_save,
           "/api/pc/status": api_pc_status, "/api/send-result": api_send_result}
 NO_LOCK = {"/api/job", "/api/cancel"}  # must answer while a run is going
@@ -445,15 +464,6 @@ NO_LOCK = {"/api/job", "/api/cancel"}  # must answer while a run is going
 class Handler(BrowserHandler, BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
-
-    def load_watch_image(self, req):
-        watcher = getattr(self.server, "watch_folder", None)
-        if watcher is None:
-            raise ValueError("Crop watch folder is not available")
-        if running():
-            return {"skipped":True}
-        target = capture_target(bridge())
-        return watcher.load(req.get("token"), lambda path:load_watch_image(path, target), retry_key=target)
 
     def send(self, code, body, ctype):
         self.send_response(code)
@@ -465,9 +475,6 @@ class Handler(BrowserHandler, BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split("?")[0]
-        if path == "/api/watch-folder":
-            watcher = getattr(self.server, "watch_folder", None)
-            return self.send(200, json.dumps(watcher.status() if watcher else {"ready":False}).encode(), "application/json")
         if path == "/api/health":
             return self.send(200, json.dumps({**identity("crop", DATA),
                 "ui_lifecycle": 1 if getattr(self.server, "lifetime", None) else 0}).encode(), "application/json")
@@ -490,13 +497,13 @@ class Handler(BrowserHandler, BaseHTTPRequestHandler):
 
     def do_api_POST(self):
         try:
-            if self.path in ("/api/send-result", "/api/comfy/free", "/api/watch-folder/load") and (
+            if self.path in ("/api/send-result", "/api/comfy/free", "/api/connection") and (
                     self.headers.get("Origin") != f"http://127.0.0.1:{self.server.server_port}"
                     or self.headers.get("Content-Type", "").split(";")[0] != "application/json"):
                 return self.send(403, b'{"error":"Same-origin JSON requests required"}', "application/json")
             n = int(self.headers.get("Content-Length", 0))
             req = json.loads(self.rfile.read(n) or b"{}")
-            fn = self.load_watch_image if self.path == "/api/watch-folder/load" else ROUTES.get(self.path)
+            fn = ROUTES.get(self.path)
             if fn is None:
                 return self.send(404, b"not found", "text/plain")
             if self.path in NO_LOCK:
@@ -506,9 +513,6 @@ class Handler(BrowserHandler, BaseHTTPRequestHandler):
                     res = fn(req)
             self.send(200, json.dumps(res).encode(), "application/json")
         except Exception as e:  # report to the page instead of crashing the server
-            if self.path == "/api/watch-folder/load" and getattr(self.server, "watch_last_error", None) != str(e):
-                print(f"Crop watch-folder load failed: {type(e).__name__}: {e}", flush=True)
-                self.server.watch_last_error = str(e)
             self.send(400, json.dumps({"error": f"{type(e).__name__}: {e}"}).encode(), "application/json")
 
 
@@ -524,14 +528,12 @@ def main():
         X.COMFY_URL = a.comfy.rstrip("/")
     srv = BrowserServer(("127.0.0.1", a.port), Handler, close_with_ui=a.close_with_ui,
                         busy=running, loaded=lambda: STATE["img"] is not None)
-    srv.watch_folder = WatchFolder(WATCH_DIRECTORY, DATA / "inbox")
     print(f"SHP AI Fill: http://127.0.0.1:{srv.server_port}  (Ctrl+C to stop)", flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
-        srv.watch_folder.close()
         srv.server_close()
 
 

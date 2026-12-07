@@ -1,6 +1,6 @@
 # Transition plan: AI Fill as a standalone app
 
-Status: **Phase 1 done** (2026-12-07, branch `standalone-phase1-rename`); Phases 2–4 planned. Follows the route shp-portrait-tools took after the split
+Status: **Phases 1–2 done** (2026-12-07, branch `standalone-phase1-rename`); Phases 3–4 planned. Follows the route shp-portrait-tools took after the split
 (its `TRANSITION-install-and-split.md` and commits `76416e4..cacca64`), adapted to AI Fill.
 
 ## Decisions
@@ -42,7 +42,7 @@ The Python package is already `shp_ai_fill`.
 4. **Identity and wording**: "SHP Portrait Tools — AI Fill" → "SHP AI Fill" in the page, health identity, PhotoCraft
    layer names, lifecycle strings. README no longer says "used to be part of".
 
-## Phase 2: Connection choice, watch folder removed
+## Phase 2: Connection choice, watch folder removed — done
 
 - Remove `shared/watch_folder.py`, `/api/watch-folder*`, the page's poll and auto-load, `watch_directory()` and the
   watch-directory variables, with their tests.

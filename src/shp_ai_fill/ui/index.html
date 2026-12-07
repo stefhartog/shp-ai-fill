@@ -68,7 +68,7 @@
   </form>
 </dialog>
 <div id="app">
-<div id="bar"><div id="barActions"><button class="workflow" id="xGet" title="Take the active document in PhotoCraft (merged) to expand.">Get Image</button><button class="workflow" id="xSend" title="Grow the canvas of that document and add the generated area as a layer, as one undo step." disabled>Send Result</button><select id="xFiles" title="Open a picture from the --dir folders." hidden></select></div><div id="statusWrap"><div id="status" role="status" aria-live="polite" aria-atomic="true" aria-busy="false"></div></div><span id="presetBar" style="margin-left:auto;display:flex;gap:6px;align-items:center"><select id="presetSel" title="Choose a saved set of Advanced settings. A star means the current settings differ from it."></select><button id="presetSave" title="Overwrite the selected preset with the current settings.">Save</button><button id="presetNew" title="Store the current settings as a new preset (asks for a name).">Save New</button><button id="presetRemove" title="Delete the selected preset.">Delete</button></span></div>
+<div id="bar"><div id="barActions"><select id="xConnection" title="Where pictures come from and where results go. PhotoCraft: get the active document and send results back as a layer. Standalone: open a local file and save results beside it."><option value="photocraft">PhotoCraft</option><option value="standalone">Standalone</option></select><button class="workflow" id="xGet" title="Take the active document in PhotoCraft (merged) to expand.">Get Image</button><button class="workflow" id="xSend" title="Grow the canvas of that document and add the generated area as a layer, as one undo step." disabled>Send Result</button><select id="xFiles" title="Open a picture from the --dir folders." hidden></select></div><div id="statusWrap"><div id="status" role="status" aria-live="polite" aria-atomic="true" aria-busy="false"></div></div><span id="presetBar" style="margin-left:auto;display:flex;gap:6px;align-items:center"><select id="presetSel" title="Choose a saved set of Advanced settings. A star means the current settings differ from it."></select><button id="presetSave" title="Overwrite the selected preset with the current settings.">Save</button><button id="presetNew" title="Store the current settings as a new preset (asks for a name).">Save New</button><button id="presetRemove" title="Delete the selected preset.">Delete</button></span></div>
 <aside>
   <section class="crop-section">
     <h2 id="xModeHeading">Crop &amp; Expand</h2>
@@ -111,7 +111,7 @@ let busy = false;
 function setBusy(b) { busy = b; $('status').classList.toggle('busy', b); $('status').setAttribute('aria-busy', String(b)); patchCursor(); reportCropBusy(); }
 function setStatus(msg, err=false, ok=false) { const s=$('status'); s.textContent = msg; s.className = err ? 'err' : busy ? 'busy' : ok ? 'ok' : ''; s.setAttribute('aria-busy', String(busy)); }
 
-const X = {ready:false, img:null, el:null, resEl:null, W:0, H:0, ratio:[4,3], land:true, fx:0, fy:0, fw:0, view:'frame', free:false, fh:0, aspect:1, running:false, hasResult:false, hasDoc:false, limit:999, seq:0, v:null, drag:null};
+const X = {ready:false, img:null, el:null, resEl:null, W:0, H:0, ratio:[4,3], land:true, fx:0, fy:0, fw:0, view:'frame', free:false, fh:0, aspect:1, running:false, hasResult:false, hasDoc:false, connection:'photocraft', limit:999, seq:0, v:null, drag:null};
 X.mode = 'expand';
 X.modeViews = {};
 X.mask = document.createElement('canvas');
@@ -159,8 +159,8 @@ function patchChanged() {
 function patchClear() {
   X.mask.width=X.W; X.mask.height=X.H; patchHasMask=false;patchSupport=null;
 }
-async function setCropMode(mode, watchImport=false) {
-  if ((busy&&!watchImport) || X.running || X.settingsSaving || X.modeLoading || Object.keys(queuedSettings).length || !['expand','patch'].includes(mode)) return;
+async function setCropMode(mode) {
+  if (busy || X.running || X.settingsSaving || X.modeLoading || Object.keys(queuedSettings).length || !['expand','patch'].includes(mode)) return;
   if(X.mode===mode)return;
   if ($('presetNameDialog').open) $('presetNameDialog').close();
   xEnd();patchPointer=null;
@@ -253,7 +253,7 @@ function xButtons() {
   document.querySelectorAll('#xRatios button[data-i]').forEach(b => b.classList.toggle('on', !X.free && b.dataset.i === String(BASE_RATIOS.findIndex(r => r[0]===X.ratio[0] && r[1]===X.ratio[1])))); $('xFree').classList.toggle('on', X.free);
   document.querySelectorAll('#xRatios button[data-i]').forEach(b => { const [a,c] = BASE_RATIOS[+b.dataset.i]; b.textContent = X.land || a === c ? `${a}:${c}` : `${c}:${a}`; });
   $('xSend').disabled = !(X.hasResult && X.sourceKind) || blocked;
-  $('xGet').disabled = blocked; $('xFiles').disabled = blocked; document.querySelectorAll('#xVariations button').forEach(e => e.disabled = blocked); document.querySelectorAll('#xAdv input,#xAdv select').forEach(e => e.disabled = blocked);
+  $('xGet').disabled = blocked; $('xFiles').disabled = blocked; $('xConnection').disabled = blocked; document.querySelectorAll('#xVariations button').forEach(e => e.disabled = blocked); document.querySelectorAll('#xAdv input,#xAdv select').forEach(e => e.disabled = blocked);
   document.querySelectorAll('#xRatios button,#xPrompt').forEach(e=>e.disabled=blocked);
   $('xFreeMemory').disabled = blocked;
   if ($('smethod')) $('smethod').disabled = blocked || X.mode==='patch';
@@ -498,64 +498,28 @@ async function xGet() {
   if (X.running || busy) return;
   xTransferBusy(true);
   try {
-    const connection = await api('/api/pc/status', {});
-    X.pcConnected = connection.connected; xTransferTitles();
-    let path = null;
-    if (!connection.connected) {
-      if (connection.code === 'authentication') throw new Error(connection.message);
-      if (!window.__shpNativeFileDialog) throw new Error('Local Open needs the AI Fill desktop window. In a standalone browser, use the --dir file list; Send Result then saves beside that source.');
-      path = window.prompt('SHP_OPEN_IMAGE_V1');
+    if (X.connection === 'standalone') {
+      if (!window.__shpNativeFileDialog) {
+        if (!$('xFiles').hidden) { $('xFiles').focus(); setStatus('Choose a picture from the list next to Get Image.'); return; }
+        throw new Error('Opening a local file needs the AI Fill desktop window. In a plain browser, start AI Fill with --dir and choose from the list.');
+      }
+      const path = window.prompt('SHP_OPEN_IMAGE_V1');
       if (!path) return;
+      setStatus('Opening local picture...');
+      xLoaded(await api('/api/load', {path}));
+      return;
     }
-    setStatus(path ? 'Opening local picture...' : 'Getting the picture from PhotoCraft...');
-    xLoaded(await api(path ? '/api/load' : '/api/fetch', path ? {path} : {}));
+    const connection = await api('/api/pc/status', {});
+    if (!connection.connected) throw new Error(connection.message || 'PhotoCraft is not connected.');
+    setStatus('Getting the picture from PhotoCraft...');
+    xLoaded(await api('/api/fetch', {}));
   } catch (e) { setStatus(e.message, true); }
   finally { xTransferBusy(false); }
 }
 function xTransferBusy(value) { X.transferring = value; setBusy(value); xButtons(); xInfo(); }
-let cropWatchError = '';
-let cropWatchPending;
-async function pollCropWatchFolder() {
-  try {
-    if (document.hidden) return;
-    const inbox = await api('/api/watch-folder');
-    if (!cropWatchPending) {
-      cropWatchPending = document.createElement('p');
-      cropWatchPending.className = 'hint';
-      $('bar').after(cropWatchPending);
-    }
-    const waiting = busy || X.running || X.settingsSaving || X.modeLoading || cropSliderDrag!==null ||
-      Object.keys(queuedSettings).length>0 || (parent !== window && parent.__shpNavigationLocked);
-    cropWatchPending.hidden = !inbox.ready || !waiting;
-    cropWatchPending.textContent = 'Crop watch-folder image pending; waiting for processing to finish.';
-    const error = [inbox.error,...(inbox.errors || [])].filter(Boolean).join('\n');
-    if (error && error !== cropWatchError) setStatus('Crop watch folder: '+error, true);
-    cropWatchError = error;
-    if (!inbox.ready || waiting) return;
-    xTransferBusy(true);
-    if (parent !== window) parent.postMessage({type:'shp-crop-watch-busy',busy:true}, location.origin);
-    try {
-      const result = await api('/api/watch-folder/load', {token:inbox.token});
-      if (result.skipped) return;
-      xLoaded(result);
-      await setCropMode('expand',true);
-      if (parent !== window) parent.postMessage({type:'shp-crop-watch-loaded'}, location.origin);
-      if (result.watch_error) setStatus(result.watch_error, true);
-      cropWatchError = '';
-    } catch (e) {
-      if (cropWatchError !== e.message) setStatus('Crop watch-folder load failed: '+e.message, true);
-      cropWatchError = e.message;
-    } finally {
-      xTransferBusy(false);
-      if (parent !== window) parent.postMessage({type:'shp-crop-watch-busy',busy:false}, location.origin);
-    }
-  } catch (e) {
-    if (cropWatchError !== e.message) setStatus('Crop watch-folder status unavailable: '+e.message, true);
-    cropWatchError = e.message;
-  } finally { pollCropWatchFolder.timer = setTimeout(pollCropWatchFolder, 3000); }
-}
 function xTransferTitles() {
-  $('xGet').title = X.pcConnected === false ? 'Open a local image (AI Fill desktop native file chooser).' : 'Get the active PhotoCraft document; if disconnected, open a local image in the AI Fill desktop window.';
+  $('xGet').title = X.connection === 'standalone' ? 'Open a local picture.' : 'Get the active PhotoCraft document (merged).';
+  $('xFiles').hidden = X.connection !== 'standalone' || $('xFiles').options.length === 0;
   $('xSend').title = X.sourceKind === 'local' ? 'Save the selected full-resolution result as a numbered PNG beside the source; never overwrite.' : 'Send the selected generated layer to PhotoCraft; only expansion results resize its canvas.';
 }
 async function xRun() {
@@ -621,10 +585,24 @@ $('xFiles').onchange = async () => {
 };
 async function loadList() {
   const list = await api('/api/images'); if (!list.length) return;
-  const sel = $('xFiles'); sel.hidden = false;
+  const sel = $('xFiles');
   sel.append(new Option('Open a picture...', ''));
   list.forEach(f => sel.append(new Option(f.name, f.path)));
+  xTransferTitles();
 }
+async function loadConnection() {
+  X.connection = (await api('/api/connection', {})).connection; $('xConnection').value = X.connection; xTransferTitles();
+}
+$('xConnection').onchange = async () => {
+  const selected = $('xConnection').value;
+  if (X.running || busy) { $('xConnection').value = X.connection; return; }
+  try {
+    X.connection = (await api('/api/connection', {connection: selected})).connection;
+    if (X.sourceKind === 'photocraft') X.sourceKind = null;
+    setStatus(X.connection === 'standalone' ? 'Standalone: Get Image opens a local picture; Send Result saves beside it.' : 'PhotoCraft: Get Image takes the active document; Send Result adds a layer.', false, true);
+  } catch (e) { $('xConnection').value = X.connection; setStatus(e.message, true); }
+  xTransferTitles(); xButtons();
+};
 
 const SETKEYS = ['guidance','steps','megapixels','feathering','unet','upscale','lora','seam_correction'];
 const FILLKEYS = ['guidance','steps','megapixels','feathering','unet','upscale'];
@@ -841,9 +819,7 @@ async function initializeCrop() {
   X.initialized=true;
   if(parent!==window)parent.postMessage({type:'shp-crop-ready'},location.origin);
 }
-loadList().catch(e => setStatus(e.message, true)); initializeCrop();
-pollCropWatchFolder.timer = setTimeout(pollCropWatchFolder, 1000);
-window.addEventListener('pagehide', () => clearTimeout(pollCropWatchFolder.timer));
+loadConnection().then(loadList).catch(e => setStatus(e.message, true)); initializeCrop();
 </script>
 </body>
 </html>

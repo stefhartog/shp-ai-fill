@@ -14,8 +14,14 @@ Local Crop & Expand and Patch Fill for portrait photography, run through your ow
   <a href="docs/images/patch-fill.png"><img src="docs/images/patch-fill.png" alt="Patch Fill mask-painting view" width="48%"></a>
 </p>
 
-Load a picture from a folder or get the active document from PhotoCraft, generate, then save a
-PNG locally or send the result back to PhotoCraft as one layer (one undo step).
+Choose the **connection** at the left of the bar:
+
+- **PhotoCraft** (default): Get Image takes the active PhotoCraft document (merged); Send Result
+  grows its canvas and adds the generated area as one layer (one undo step).
+- **Standalone**: Get Image opens a local picture (in a plain browser, start AI Fill with `--dir` and
+  choose from the list); Send Result saves a numbered PNG beside it and never overwrites.
+
+The choice is remembered. The PhotoCraft watch folder of earlier versions is gone.
 
 ## Requirements
 

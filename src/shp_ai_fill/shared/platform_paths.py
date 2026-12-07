@@ -7,7 +7,7 @@ that has not been migrated (or whose migration was refused because files were in
 import time (the server resolves its data folder when it is imported).
 
 Not moved, on purpose: the PhotoCraft control folder (`photocraft_config_dir()`), which PhotoCraft is
-configured against, and the watch folder default.
+configured against.
 """
 
 import os
@@ -18,7 +18,6 @@ APP = "shp-ai-fill"
 LEGACY_APP = "shp-photocraft-tools"
 LEGACY_MODULE = "crop"
 MIGRATION_NOTE = "MOVED-crop-TO-shp-ai-fill.txt"
-LINUX_INBOX_ROOT = Path("/home/stef/shp-photocraft-tools")
 
 
 def _windows_dir(variable, fallback):
@@ -69,16 +68,6 @@ def env(name, default=None):
 def data_folder():
     value = env("DATA")
     return Path(value).expanduser() if value else data_root()
-
-
-def watch_directory(module_env, linux_name, windows_name):
-    """Inbox for one service: its own variable, then the generic WATCH_DIRECTORY, then a platform default."""
-    value = os.environ.get(module_env) or os.environ.get("WATCH_DIRECTORY")
-    if value:
-        return Path(value).expanduser()
-    if sys.platform == "win32":
-        return _data_base() / LEGACY_APP / windows_name  # unchanged by the rename; PhotoCraft exports there
-    return LINUX_INBOX_ROOT / linux_name
 
 
 def migrate_legacy_data(log=lambda message: print(message, file=sys.stderr, flush=True)):
