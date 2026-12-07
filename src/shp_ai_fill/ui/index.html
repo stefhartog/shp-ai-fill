@@ -707,11 +707,11 @@ async function loadSetup() {
   if (request !== setupRequest) return;
   $('xSetupRecheck').disabled = false;
   const c = r.comfy, items = [];
-  items.push(setupItem(c.reachable, 'ComfyUI at ' + c.url, c.reachable ? '' : c.startable
+  items.push(setupItem(c.reachable, 'ComfyUI at ' + c.url, c.reachable ? '' : c.busy ? c.message : c.startable
     ? 'Not running. Start it here (from ' + c.folder + ').'
     : 'Not running here, and no ComfyUI to start in ' + c.folder + '. Start ComfyUI yourself, or set comfy / comfy_dir in launcher.json.'));
   if (c.reachable) items.push(setupItem(r.node, 'Seam colour node', r.node ? '' : 'Copy comfyui/custom_nodes/seam-color-correct into ComfyUI’s custom_nodes (the installer can do it) and restart ComfyUI.'));
-  r.methods.forEach(m => items.push(setupItem(m.ok, m.label, m.ok ? '' : c.reachable ? m.message + ' (see MODELS.md)' : 'Waiting for ComfyUI')));
+  r.methods.forEach(m => items.push(setupItem(m.ok, m.label, m.ok ? '' : c.reachable ? m.message + ' (see MODELS.md)' : c.busy ? 'ComfyUI is not responding' : 'Waiting for ComfyUI')));
   items.push(r.connection === 'photocraft'
     ? setupItem(r.photocraft.connected, 'PhotoCraft', r.photocraft.connected ? '' : r.photocraft.message)
     : setupItem(true, 'Standalone', 'No PhotoCraft needed.'));

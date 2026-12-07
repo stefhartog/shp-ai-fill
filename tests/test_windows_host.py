@@ -125,6 +125,7 @@ class NoConsoleTests(unittest.TestCase):
                        return_value=Mock(primary=True)), \
                  patch.object(host, "create_window", side_effect=lambda: calls.append("window")), \
                  patch.object(host, "create_tray", side_effect=lambda: calls.append("tray")), \
+                 patch.object(host, "resolve_page", return_value=None), \
                  patch.object(wc.threading, "Thread"), patch.object(webview, "start", side_effect=start):
                 self.assertEqual(host.run(), 0)
         self.assertEqual(calls, ["identity", "window", "tray", "start"])

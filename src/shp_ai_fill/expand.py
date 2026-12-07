@@ -98,8 +98,18 @@ class ExpandError(RuntimeError):
     """Something the user can act on (bad frame, ComfyUI not available, generation failed)."""
 
 
+class ComfyBusy(ExpandError):
+    """ComfyUI accepted the connection but did not answer in time: it is running, not absent (often out of GPU memory)."""
+
+
 class Cancelled(Exception):
     pass
+
+
+def _timed_out(error):
+    """A timeout after ComfyUI accepted the connection. urllib wraps connect failures (including a connect timeout:
+    nothing there, or Windows retrying a refused port) in URLError, but raises a read timeout as is."""
+    return isinstance(error, TimeoutError) and not isinstance(error, urllib.error.URLError)
 
 
 RATIO_SNAP = 2
@@ -632,6 +642,10 @@ class Comfy:
         except urllib.error.HTTPError as e:
             raise ExpandError(self._http_error(e)) from e
         except (urllib.error.URLError, OSError) as e:
+            if _timed_out(e):
+                raise ComfyBusy(f"ComfyUI at {self.url} is running but not responding (no answer within {timeout:g} s). "
+                                "It is probably busy or out of GPU memory: wait, close other programs that use the GPU, "
+                                "or restart ComfyUI.") from e
             raise ExpandError(f"ComfyUI is not reachable at {self.url}. Start it, then try again.") from e
 
     @staticmethod
@@ -652,11 +666,11 @@ class Comfy:
                 parts.append(f"{ne.get('class_type', nid)}: {x.get('message', '')} {x.get('details', '')}".strip())
         return "ComfyUI refused the graph: " + "; ".join(p for p in parts if p)[:600]
 
-    def json(self, path):
-        return json.loads(self._req("GET", path))
+    def json(self, path, timeout=60):
+        return json.loads(self._req("GET", path, timeout=timeout))
 
     def object_info(self):
-        return self.json("/object_info")
+        return self.json("/object_info", timeout=OBJECT_INFO_TIMEOUT)
 
     def upload(self, png, name):
         boundary = uuid.uuid4().hex
@@ -714,7 +728,14 @@ class Comfy:
                         job.progress((len(seen) - 1 + d["value"] / d["max"]) / total, f"Generating: step {d['value']} of {d['max']}")
                 if time.time() - last_poll >= 1.0:
                     last_poll = time.time()
-                    h = self.json(f"/history/{prompt_id}").get(prompt_id)
+                    try:
+                        h = self.json(f"/history/{prompt_id}", timeout=HISTORY_TIMEOUT).get(prompt_id)
+                    except ComfyBusy:
+                        # Still running, only slow to answer (e.g. a model spilling out of GPU memory): keep waiting.
+                        # A ComfyUI that is gone refuses the connection and fails right away; Cancel stays available.
+                        with job.lock:
+                            job.text = "ComfyUI is not responding (busy or out of GPU memory); still waiting. Cancel to stop."
+                        continue
                     if h:
                         st = h.get("status") or {}
                         if st.get("status_str") == "error":
@@ -735,6 +756,10 @@ class Comfy:
         return "ComfyUI reported an error"
 
 
+OBJECT_INFO_TIMEOUT = 20  # status checks hold the server lock: do not let a stalled ComfyUI block the page for long
+HISTORY_TIMEOUT = 10      # between polls the run checks for Cancel
+
+
 def status(settings, url=None, info=None):
     """What the page needs to know: is ComfyUI up with everything the graph uses. {ok, reachable, message, unets, upscalers}.
     `info` is an /object_info answer already fetched (the setup check asks once for every method)."""
@@ -742,7 +767,8 @@ def status(settings, url=None, info=None):
         try:
             info = Comfy(url).object_info()
         except ExpandError as e:
-            return {"ok": False, "reachable": False, "message": str(e), "unets": [], "upscalers": []}
+            return {"ok": False, "reachable": False, "busy": isinstance(e, ComfyBusy), "message": str(e),
+                    "unets": [], "upscalers": []}
 
     def options(node, field):
         inputs = info.get(node, {}).get("input", {})

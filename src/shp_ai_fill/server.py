@@ -390,8 +390,11 @@ def spawn_comfy(command, cwd, log):
 
 def api_comfy_start(req):
     """Start the local ComfyUI in the background (own session, so it keeps running if this page's server stops)."""
-    if X.status(X.load_settings(SETTINGS_FILE))["reachable"]:
+    state = X.status(X.load_settings(SETTINGS_FILE))
+    if state["reachable"]:
         return {"started": False, "message": "ComfyUI is already running"}
+    if state.get("busy"):  # a second copy would compete for the same GPU and port
+        raise ValueError(state["message"])
     p = COMFY_PROC["p"]
     if p and p.poll() is None:
         return {"started": False, "message": "ComfyUI is still starting"}
@@ -416,13 +419,13 @@ SETUP_METHODS = (("expand", "flux2", "Crop & Expand: FLUX.2 dev"),
 def api_setup(req):
     """First-start checklist: ComfyUI reachable (or startable here), each method's nodes and models, PhotoCraft."""
     try:
-        info, error = X.Comfy().object_info(), ""
+        info, error, busy = X.Comfy().object_info(), "", False
     except X.ExpandError as e:
-        info, error = None, str(e)
+        info, error, busy = None, str(e), isinstance(e, X.ComfyBusy)
     methods = []
     for mode, method, label in SETUP_METHODS:
         if info is None:
-            ok, message = False, "ComfyUI is not reachable"
+            ok, message = False, "ComfyUI is not responding" if busy else "ComfyUI is not reachable"
         else:
             try:
                 result = X.status({**mode_settings({"mode": mode}), "method": method}, info=info)
@@ -432,9 +435,9 @@ def api_setup(req):
         methods.append({"mode": mode, "method": method, "label": label, "ok": ok, "message": message})
     u = urllib.parse.urlparse(X.COMFY_URL)
     local = u.hostname in ("127.0.0.1", "localhost")
-    return {"comfy": {"url": X.COMFY_URL, "reachable": info is not None, "message": error,
+    return {"comfy": {"url": X.COMFY_URL, "reachable": info is not None, "busy": busy, "message": error,
                       "folder": str(COMFY_DIR),
-                      "startable": local and comfy_command(COMFY_DIR, u.port or 8188) is not None},
+                      "startable": local and not busy and comfy_command(COMFY_DIR, u.port or 8188) is not None},
             "node": info is not None and "SeamColorCorrect" in info,
             "methods": methods, "connection": connection(), "photocraft": setup_photocraft()}
 
