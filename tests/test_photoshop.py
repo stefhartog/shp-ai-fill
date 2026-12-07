@@ -413,6 +413,9 @@ class PluginTests(unittest.TestCase):
         manifest = json.loads((PLUGIN / "manifest.json").read_text(encoding="utf-8"))
         package = PLUGIN.parent / "releases" / manifest["version"] / f"{manifest['id']}_PS.ccx"
         self.assertTrue(package.is_file(), f"package {package} is missing")
+        def same_lines(name, data):  # a checkout may have CRLF where the package has LF, or the other way
+            return data if name.endswith(".png") else data.replace(b"\r\n", b"\n")
+
         sources = {path.relative_to(PLUGIN).as_posix(): path.read_bytes()
                    for path in PLUGIN.rglob("*") if path.is_file()}
         with zipfile.ZipFile(package) as archive:
@@ -420,7 +423,7 @@ class PluginTests(unittest.TestCase):
         self.assertEqual(sorted(packed), sorted(sources))
         for name, data in packed.items():
             if name != "manifest.json":
-                self.assertEqual(data, sources[name], name)
+                self.assertEqual(same_lines(name, data), same_lines(name, sources[name]), name)
         # The packaged manifest names its one host as an object instead of a list.
         self.assertEqual(json.loads(packed["manifest.json"]), {**manifest, "host": manifest["host"][0]})
 
