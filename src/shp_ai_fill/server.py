@@ -1,6 +1,6 @@
 """SHP Portrait Tools AI Fill: local Crop & Expand and Patch Fill through ComfyUI.
 
-Run: uv run shp-photocraft-crop [--port 8768] [--comfy URL] [--dir pictures ...]
+Run: uv run shp-ai-fill [--port 8768] [--comfy URL] [--dir pictures ...]
 Then open http://127.0.0.1:8768. The server only listens on 127.0.0.1.
 
 Pictures come from PhotoCraft (Get from PhotoCraft: the active document, merged) or from the --dir folders. Send to

@@ -16,7 +16,7 @@ Python 3.13, managed with uv. Dependencies: numpy, pillow, opencv only (no web f
 
 ```sh
 uv sync --locked
-uv run --no-sync shp-photocraft-crop --dir "$HOME/Pictures" --comfy http://127.0.0.1:8188   # serves http://127.0.0.1:8768
+uv run --no-sync shp-ai-fill --dir "$HOME/Pictures" --comfy http://127.0.0.1:8188   # serves http://127.0.0.1:8768
 uv run --no-sync python tests/run.py                                                        # full test suite
 ```
 

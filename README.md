@@ -32,7 +32,7 @@ git clone https://github.com/stefhartog/shp-ai-fill.git "$HOME/shp-ai-fill"
 cd "$HOME/shp-ai-fill"
 uv python install 3.13
 uv sync --locked
-uv run --no-sync shp-photocraft-crop --dir "$HOME/Pictures" --comfy http://127.0.0.1:8188
+uv run --no-sync shp-ai-fill --dir "$HOME/Pictures" --comfy http://127.0.0.1:8188
 ```
 
 Open the local address printed at startup (default `http://127.0.0.1:8768`). AI Fill is a web
