@@ -38,7 +38,9 @@ class WindowsProcessTests(unittest.TestCase):
         self.wp = wp
 
     def spawn(self):
-        process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], **self.wp.spawn_options())
+        # pythonw: the venv python.exe redirector's child would open a console window (Windows Terminal)
+        process = subprocess.Popen([self.wp.background_python(), "-c", "import time; time.sleep(60)"],
+                                   **self.wp.spawn_options())
         self.addCleanup(lambda: process.poll() is None and process.kill())
         return process
 

@@ -15,7 +15,11 @@ from shp_ai_fill import launcher as L
 from shp_ai_fill import server as C
 from shp_ai_fill.supervisor import ShellServer
 
-SLEEPER = [sys.executable, "-c", "import time; time.sleep(60)"]
+if sys.platform == "win32":  # pythonw: the venv python.exe redirector's child would open a console window
+    from shp_ai_fill.shared.windows_process import background_python
+    SLEEPER = [background_python(), "-c", "import time; time.sleep(60)"]
+else:
+    SLEEPER = [sys.executable, "-c", "import time; time.sleep(60)"]
 
 
 def sleeper(test):
