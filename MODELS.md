@@ -77,7 +77,7 @@ publisher guidance and upstream licences; AI Fill downloads no models.
 | File | ComfyUI folder | Upstream |
 |---|---|---|
 | `flux3-image-klein-int8-convrot.safetensors` (or the BF16 model) | `models/diffusion_models/` | [black-forest-labs/flux-3-image-klein-comfy](https://huggingface.co/black-forest-labs/flux-3-image-klein-comfy) (licence click) |
-| `qwen3vl_4b_int8_convrot.safetensors` (or the BF16 encoder) | `models/text_encoders/` | same repository |
+| `qwen3vl_4b_int8_convrot.safetensors` (BF16 encoder optional) | `models/text_encoders/` | same repository |
 | `flux2-vae.safetensors` | `models/vae/` | Same FLUX.2 VAE as dev |
 | `flux-3-image-klein-outpaint.safetensors` | `models/loras/` | AusBoss's FLUX 3 Image Klein Outpaint LoRA ([Civitai](https://civitai.com/models/3003865)), FLUX Kommunity License |
 
@@ -91,8 +91,9 @@ euler/simple, LoRA strength 1.5. The prompt is the LoRA's trigger sentence; AI F
 filled, is added as `Scene: …`. AI Fill then pastes the original back over a 24 px overlap with the
 `klein3_feathering` blend, and seam colour correction (on by default) removes FLUX.3's slight colour
 shift. Settings are independent `klein3_*` fields; the model and the text encoder are separate
-choices, so INT8 (about twice as fast) and BF16 (best quality) files can be switched in the page. Use
-the encoder of the same precision as the model.
+choices, so INT8 (about twice as fast) and BF16 (best quality) files can be switched in the page. Any
+encoder works with any model; the BF16 encoder is optional (the prompt is mostly the fixed trigger), and
+the INT8 encoder with the BF16 model saves memory.
 
 The LoRA was trained with the original covering 45–93 % of the canvas: very large expansions (the
 picture below about half the frame) are outside its training range.
