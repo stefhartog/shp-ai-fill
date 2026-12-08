@@ -30,10 +30,10 @@ StartupWMClass=shp-ai-fill
 """
 
 
-def png(tray=False):
+def png(ink="white"):
     from shp_ai_fill.desktop.icons import icon_image
     buffer = io.BytesIO()
-    icon_image(tray=tray, size=256).save(buffer, format="PNG")
+    icon_image(ink=ink, size=256).save(buffer, format="PNG")
     return buffer.getvalue()
 
 
@@ -64,10 +64,10 @@ def main(argv=None):
         "$", "\\$").replace("%", "%%") + '"'
     entry = ENTRY.replace("@LAUNCHER@", quoted)
     shortcut = desktop / f"{NAME}.desktop"
-    files = {launcher: wrapper.encode(), application: entry.encode(), shortcut: entry.encode(), icon: png(),
-             icon.with_name(f"{NAME}-tray.png"): png(tray=True)}
+    icons = {icon: png(), icon.with_name(f"{NAME}-tray.png"): png()}  # ours to replace when the logo changes
+    files = {launcher: wrapper.encode(), application: entry.encode(), shortcut: entry.encode(), **icons}
     for path, content in files.items():
-        if path.exists() and path.read_bytes() != content:
+        if path not in icons and path.exists() and path.read_bytes() != content:
             parser.error(f"Refusing to overwrite an existing different file: {path}. Review or remove it to reinstall.")
     for path, content in files.items():
         path.parent.mkdir(parents=True, exist_ok=True)
