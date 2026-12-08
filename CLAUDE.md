@@ -47,7 +47,9 @@ worker on free ports with `--no-browser`; desktop tests check the host logic wit
   `launcher.py` reads/creates `launcher.json` (config dir), starts or reuses `supervisor.py` (shell server on
   `shell_port` + one worker, `python -m shp_ai_fill.server` on `ports.fill`, owner-token control, UI leases,
   native-quit drain) and opens `desktop/` (pywebview `DesktopHost`; `windows_controller.py` WebView2 + pystray,
-  `qt_controller.py` on Linux). The page calls `window.top.pywebview.api.pick_image` for Standalone Get.
+  `qt_controller.py` on Linux). The page calls `window.top.pywebview.api.pick_image` for Standalone Get, and `get_zoom`/`set_zoom` for Settings & Info >
+  interface size (`ZOOM_LEVELS`, saved as `zoom` in `window.json`, re-applied after each page load; ported from
+  Portrait Tools 8851398).
   `launcher.service_environment()` passes `comfy`/`comfy_dir` and PhotoCraft settings to the worker; a set
   environment variable always wins. ComfyUI is started outside the worker's Job Object (`popen_outside_job`) so it
   outlives the worker and Restart. With `manage_comfy` (default on) the worker starts ComfyUI on launch
