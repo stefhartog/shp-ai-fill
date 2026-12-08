@@ -196,6 +196,102 @@ def test_klein_lora(tmp):
         assert "47" not in X.build_graph("p.png", (0, 0, 96, 0), "", 3, dict(s, klein_lora=False))
 
 
+def test_flux3_graph(tmp):
+    saved = X.fill_settings(tmp / "s.json", {"method": "flux3_klein", "klein3_lora_name": ""})  # empty while LoRA off is fine
+    assert saved["klein_steps"] == X.DEFAULTS["klein_steps"]  # FLUX.2 Klein settings kept apart
+    assert raises(X.fill_settings, tmp / "s.json", {"klein3_clip": " "})
+    s = dict(X.DEFAULTS, method="flux3_klein")
+    for upscale in ("lanczos", "4x.pth"):
+        for lora in (True, False):
+            g = X.build_graph("p.png", (0, 100, 0, 100), "", 7, dict(s, klein3_upscale=upscale, klein3_lora=lora))
+            for nid, node in g.items():
+                for v in node["inputs"].values():
+                    if isinstance(v, list):
+                        assert v[0] in g, (nid, v)
+            kinds = {n["class_type"] for n in g.values()}
+            assert not kinds & {"SetLatentNoiseMask", "LoadImageMask", "FluxGuidance", "SeamColorCorrect", "CFGGuider"}
+            assert g["1"]["inputs"]["image"] == "p.png.flux3.png" and g["3"]["inputs"]["resolution_steps"] == 32
+            assert g["3"]["inputs"]["megapixels"] == 1.0
+            assert g["6"]["inputs"] == {"clip_name": X.DEFAULTS["klein3_clip"], "type": "flux3", "device": "default"}
+            assert g["5"]["inputs"]["unet_name"] == "flux3-image-klein-int8-convrot.safetensors"
+            assert g["8"]["inputs"]["text"] == X.FLUX3_PROMPT  # the LoRA trigger alone with no prompt
+            # the gray canvas is the reference; the sample starts from an empty latent
+            assert g["10"]["inputs"]["latent"] == ["9", 0] and g["9"]["inputs"]["pixels"] == ["3", 0]
+            assert g["11"]["class_type"] == "ConditioningZeroOut"
+            k = g["16"]["inputs"]
+            assert (k["seed"], k["steps"], k["cfg"], k["sampler_name"], k["scheduler"], k["denoise"]) == (
+                7, 16, 1.0, "euler", "simple", 1.0)
+            assert k["positive"] == ["10", 0] and k["negative"] == ["11", 0] and k["latent_image"] == ["13", 0]
+            assert k["model"] == (["47", 0] if lora else ["5", 0])
+            if lora:
+                assert g["47"]["inputs"]["lora_name"] == "flux-3-image-klein-outpaint.safetensors"
+                assert g["47"]["inputs"]["strength_model"] == 1.5
+            assert ("ImageUpscaleWithModel" in kinds) == (upscale != "lanczos")
+            assert g["25"]["inputs"]["width"] == ["24", 0] and g["24"]["inputs"]["image"] == ["1", 0]
+    text = X.build_graph("p.png", (0, 0, 96, 0), " a beach ", 1, s)["8"]["inputs"]["text"]
+    assert text == X.FLUX3_PROMPT + " Scene: a beach"
+
+
+def test_flux3_status():
+    s = dict(X.DEFAULTS, method="flux3_klein")
+    info = {node: {} for node in X.FLUX3_REQUIRED_NODES + ["LoraLoaderModelOnly"]}
+    opts = {("UNETLoader", "unet_name"): [s["klein3_unet"], "flux3-bf16.safetensors"],
+            ("CLIPLoader", "clip_name"): [s["klein3_clip"], "qwen3vl-bf16.safetensors"],
+            ("CLIPLoader", "type"): ["flux2", "flux3"], ("VAELoader", "vae_name"): [X.VAE_NAME],
+            ("LoraLoaderModelOnly", "lora_name"): [s["klein3_lora_name"]]}
+    options = lambda node, field: opts.get((node, field), [])
+    r = X._flux3_status(s, info, options)
+    assert r["ok"], r["message"]
+    assert r["clips"] == opts[("CLIPLoader", "clip_name")] and r["loras"] == [s["klein3_lora_name"]]
+    assert X._flux3_status(dict(s, klein3_unet="flux3-bf16.safetensors", klein3_clip="qwen3vl-bf16.safetensors"),
+                           info, options)["ok"]
+    assert "text encoder" in X._flux3_status(dict(s, klein3_clip="missing"), info, options)["message"]
+    assert not X._flux3_status(dict(s, klein3_lora_name="other.safetensors"), info, options)["ok"]
+    assert X._flux3_status(dict(s, klein3_lora=False, klein3_lora_name=""), info, options)["ok"]
+    opts[("CLIPLoader", "type")] = ["flux2"]
+    assert "flux3" in X._flux3_status(s, info, options)["message"]
+
+
+def test_flux3_prepare_and_run(tmp):
+    rng = np.random.default_rng(3)
+    picture = Image.fromarray(rng.integers(60, 170, (200, 160, 3), dtype=np.uint8))
+    prep = X.flux3_prepare(picture, (32, 0, 64, 0), 16)
+    gray = np.asarray(prep["prepared"])
+    assert gray.shape == (200, 256, 3) and np.array_equal(gray[:, 32:192], np.asarray(picture))
+    assert np.all(gray[:, :32] == 128) and np.all(gray[:, 192:] == 128)
+    shifted = Image.fromarray(np.asarray(prep["original"]) + np.array([12, 4, 2], np.uint8))
+
+    class Comfy:
+        def __init__(self):
+            self.uploads = {}
+
+        def upload(self, data, name):
+            self.uploads[name] = Image.open(io.BytesIO(data)).copy()
+            return name
+
+        def queue(self, graph, client):
+            self.graph = graph
+            return "flux3-test"
+
+        def wait(self, *args):
+            return {"out": {"images": [{"filename": "result.png"}]}}
+
+        def view(self, info):
+            return X._png(shifted)
+
+    comfy = Comfy()
+    s = dict(X.DEFAULTS, method="flux3_klein", klein3_feathering=16)
+    with patch.object(X, "Comfy", return_value=comfy), patch.object(X, "status", return_value={"ok": True}):
+        run = X.expand_variations(picture, (32, 0, 64, 0), "", X.Job(), 1, s)[0]
+    assert np.array_equal(np.asarray(comfy.uploads[comfy.graph["1"]["inputs"]["image"]]), gray)
+    assert not any(name.endswith(".mask.png") for name in comfy.uploads)
+    canvas = np.asarray(run["canvas"]).astype(int)
+    # seam correction is on by default: the generated colour shift is taken out, and the original stays untouched
+    assert np.abs(canvas - np.asarray(prep["original"]).astype(int)).max() <= 1
+    assert np.array_equal(canvas[:, 70:150], np.asarray(picture)[:, 38:118])
+    assert np.all(np.asarray(run["layer"])[..., 3] == 255) and run["margins"] == (32, 0, 64, 0)
+
+
 class StubComfy(BaseHTTPRequestHandler):
     """Enough of ComfyUI's HTTP API: object_info, upload, prompt, history, view, queue, interrupt."""
     state = {}

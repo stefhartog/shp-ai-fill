@@ -755,12 +755,15 @@ $('xPhotoshopRevoke').onclick = async () => {
 const SETKEYS = ['guidance','steps','megapixels','feathering','unet','upscale','lora','seam_correction'];
 const FILLKEYS = ['guidance','steps','megapixels','feathering','unet','upscale'];
 const KLEINKEYS = ['steps','megapixels','feathering','unet','upscale','seam_correction','lora','lora_name','lora_strength'];
-const CONTROLKEYS = [...SETKEYS, 'lora_name', 'lora_strength'];
+const KLEIN3KEYS = [...KLEINKEYS, 'clip'];
+const CONTROLKEYS = [...SETKEYS, 'lora_name', 'lora_strength', 'clip'];
 let savedSettings = {};
 const isFill = () => X.mode === 'patch' || $('smethod').value === 'flux1_fill';
 const isKlein = () => !isFill() && $('smethod').value === 'flux2_klein';
-const familyKeys = () => isFill() ? FILLKEYS : isKlein() ? KLEINKEYS : SETKEYS;
-const settingKey = k => isFill() && FILLKEYS.includes(k) ? 'fill_' + k : isKlein() && KLEINKEYS.includes(k) ? 'klein_' + k : k;
+const isKlein3 = () => !isFill() && $('smethod').value === 'flux3_klein';
+const familyKeys = () => isFill() ? FILLKEYS : isKlein() ? KLEINKEYS : isKlein3() ? KLEIN3KEYS : SETKEYS;
+const settingKey = k => isFill() && FILLKEYS.includes(k) ? 'fill_' + k : isKlein() && KLEINKEYS.includes(k) ? 'klein_' + k
+  : isKlein3() && KLEIN3KEYS.includes(k) ? 'klein3_' + k : k;
 const SL = {};
 function slider(parent, key, label, min, max, step, tip) {
   const row = document.createElement('div'); row.className = 'row';
@@ -773,7 +776,7 @@ function slider(parent, key, label, min, max, step, tip) {
 }
 (function buildAdvanced() {
   const root = $('xAdv');
-  root.insertAdjacentHTML('beforeend', `<div class="row model-row"><label for="smethod">method</label><select id="smethod" style="flex:1"><option value="flux2">FLUX.2</option><option value="flux1_fill">FLUX.1 Fill</option><option value="flux2_klein">FLUX.2 klein (masked inpaint)</option></select></div>`);
+  root.insertAdjacentHTML('beforeend', `<div class="row model-row"><label for="smethod">method</label><select id="smethod" style="flex:1"><option value="flux2">FLUX.2</option><option value="flux1_fill">FLUX.1 Fill</option><option value="flux2_klein">FLUX.2 klein (masked inpaint)</option><option value="flux3_klein">FLUX.3 klein (outpaint LoRA)</option></select></div>`);
   slider(root, 'guidance', 'guidance', 1, 10, 0.5, 'Prompt strength. Higher is more contrasty and saturated.');
   slider(root, 'steps', 'steps', 1, 50, 1, 'Sampling steps: 8 with the Turbo LoRA, about 20 without.');
   slider(root, 'megapixels', 'megapixels', 0.25, 2, 0.25, 'Size the AI works at (the result is upscaled afterwards). Smaller is faster and often cleaner.');
@@ -783,6 +786,7 @@ function slider(parent, key, label, min, max, step, tip) {
     <div class="row model-row" id="kleinLoraRow" hidden><label for="slora_name" title="Requires weights made for the selected Klein model. FLUX.2 dev Turbo and FLUX.1 LoRAs are incompatible; unknown weight formats are rejected.">Klein LoRA</label><select id="slora_name" style="flex:1"></select></div>
     <div class="row toggle-row"><label for="sseam_correction">seam colour correction</label><input type="checkbox" id="sseam_correction"></div>
     <div class="row model-row"><label for="sunet" id="sunetLabel" title="GGUF diffusion model." style="cursor:help">model</label><select id="sunet" style="flex:1"></select></div>
+    <div class="row model-row" id="klein3ClipRow" hidden><label for="sclip" title="Qwen3-VL 4B text encoder for FLUX.3 Klein (CLIP type flux3). Use the INT8 encoder with the INT8 model, BF16 with BF16." style="cursor:help">text encoder</label><select id="sclip" style="flex:1"></select></div>
     <div class="row model-row"><label for="supscale" id="supscaleLabel" title="Upscale model for the generated area." style="cursor:help">upscaler</label><select id="supscale" style="flex:1"></select></div>
     <div class="row model-row" id="fillDeviceRow" hidden><label for="sfill_clip_device" title="Shared by Crop and Patch Fill, outside presets. Default lets ComfyUI choose GPU/offloading according to available memory. CPU uses less VRAM." style="cursor:help">text encoding</label><select id="sfill_clip_device" style="flex:1"><option value="cpu">CPU</option><option value="default">Default (GPU / auto)</option></select></div>`);
   const firstSlider = root.querySelector('input[type="range"]').closest('.row');
@@ -800,15 +804,19 @@ function showSettings(v) {
   $('xContext').value=v.patch_context ?? 100;
   contextReadout();
   $('smethod').value = X.mode==='patch'?'flux1_fill':v.method || 'flux2';
-  const fill = isFill(), klein = isKlein();
+  const fill = isFill(), klein3 = isKlein3(), klein = isKlein() || klein3;
   $('smethod').closest('.row').querySelector('label').title = X.mode==='patch' ? 'Patch Fill uses FLUX.1 Fill with its own saved settings and presets, through the shared ComfyUI connection.' : 'Generation model family for expansion.';
   $('sguidance').max = fill ? 100 : 10;
   $('sguidance').step = fill ? 1 : 0.5;
-  $('ssteps').closest('.row').querySelector('label').title = fill ? 'Native Fill sampling steps (default 28).' : klein ? 'Sampling steps for the distilled klein model (default 4).' : 'Sampling steps: 8 with the Turbo LoRA, about 20 without.';
+  $('ssteps').closest('.row').querySelector('label').title = fill ? 'Native Fill sampling steps (default 28).' : klein3 ? 'Sampling steps for FLUX.3 klein with the outpaint LoRA (default 16).' : klein ? 'Sampling steps for the distilled klein model (default 4).' : 'Sampling steps: 8 with the Turbo LoRA, about 20 without.';
   $('sfeathering').closest('.row').querySelector('label').title = X.mode==='patch' ? 'Feather inward from the painted boundary in source pixels; unpainted pixels stay untouched.' : klein ? 'Gaussian RGB blend over a 24 px inward overlap; source-pixel feather width. Zero keeps a hard join. Applied once, including on placement.' : 'How far the original fades into the new area at the seam.';
-  $('sunetLabel').title = fill ? 'Full FLUX.1 Fill safetensors weights, loaded FP8. Not FLUX dev, Kontext or Nunchaku.' : klein ? 'FLUX.2 klein safetensors diffusion model (Qwen text encoder, CFG 1; optional Klein-compatible LoRA).' : 'GGUF diffusion model.';
+  $('sunetLabel').title = fill ? 'Full FLUX.1 Fill safetensors weights, loaded FP8. Not FLUX dev, Kontext or Nunchaku.' : klein3 ? 'FLUX.3 klein diffusion model, INT8 (faster) or BF16 (best quality). Pick the matching text encoder.' : klein ? 'FLUX.2 klein safetensors diffusion model (Qwen text encoder, CFG 1; optional Klein-compatible LoRA).' : 'GGUF diffusion model.';
   ['lora','seam_correction'].forEach(k => { $('s' + k).closest('.row').hidden = fill; });
   $('kleinLoraRow').hidden = !klein;
+  $('klein3ClipRow').hidden = !klein3;
+  $('slora').closest('.row').querySelector('label').textContent = klein3 ? 'outpaint lora' : 'turbo lora';
+  $('slora_name').closest('.row').querySelector('label').title = klein3 ? 'The FLUX.3 Klein outpaint LoRA (AusBoss), trained at strength 1.5.' : 'Requires weights made for the selected Klein model. FLUX.2 dev Turbo and FLUX.1 LoRAs are incompatible; unknown weight formats are rejected.';
+  $('slora_name').closest('.row').querySelector('label').textContent = klein3 ? 'LoRA' : 'Klein LoRA';
   $('slora_strength').closest('.row').hidden = !klein;
   $('sguidance').closest('.row').hidden = klein;
   $('supscaleLabel').title = 'Lanczos only, or a neural upscale model followed by exact-size Lanczos resizing. Neural upscale uses additional time and VRAM.';
@@ -877,8 +885,9 @@ async function loadStatus() {
   showSettings(r.settings);
   fillSelect('sunet', r.unets, r.settings[settingKey('unet')]);
   fillSelect('supscale', ['lanczos', ...r.upscalers], r.settings[settingKey('upscale')]);
-  fillSelect('slora_name', ['', ...(r.loras || [])], r.settings.klein_lora_name || '');
-  $('slora_name').querySelector('option[value=""]').textContent = 'Select Klein-compatible weights';
+  fillSelect('slora_name', ['', ...(r.loras || [])], r.settings[isKlein3() ? 'klein3_lora_name' : 'klein_lora_name'] || '');
+  if (isKlein3()) fillSelect('sclip', r.clips || [], r.settings.klein3_clip);
+  $('slora_name').querySelector('option[value=""]').textContent = isKlein3() ? 'Select the outpaint LoRA' : 'Select Klein-compatible weights';
   $('supscale').querySelector('option[value="lanczos"]').textContent = 'Lanczos (no model)';
   X.ready = r.ok;
   if (!X.running) $('xRun').title = r.message || 'Generate the new area with ComfyUI. The picture itself is not changed.';

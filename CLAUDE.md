@@ -74,7 +74,8 @@ worker on free ports with `--no-browser`; desktop tests check the host logic wit
 - `src/shp_ai_fill/expand.py` — all non-HTTP logic: frame geometry (`frame_margins`, signed margins: positive =
   generate, negative = crop), `SETTINGS`/`DEFAULTS` with ranges and `fill_settings` persistence, ComfyUI API-format
   graph builders per method (`build_graph` FLUX.2 dev, `build_fill_graph` FLUX.1 Fill, `build_klein_graph` FLUX.2 Klein
-  with Python-side seam blend/colour match, `build_patch_graph`), the `Comfy` client with a minimal stdlib WebSocket
+  with Python-side seam blend/colour match, `build_flux3_graph` FLUX.3 Klein with the AusBoss outpaint LoRA on a gray
+  canvas, pasted back with the same Klein blend (`flux3_prepare`, `klein3_*` settings), `build_patch_graph`), the `Comfy` client with a minimal stdlib WebSocket
   (`_WS`, falls back to polling `/history`), `status()` which checks `/object_info` for required nodes/model files, and
   the `expand_variations` / `patch_variations` loops (seed, seed+1, …). Model filenames come from `AIFILL_*` env vars.
 - `src/shp_ai_fill/photocraft_bridge.py` — subclass of `shared/photocraft/bridge.py` that sends a result back as a

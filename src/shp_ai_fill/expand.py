@@ -45,7 +45,7 @@ FILL_CLIP_L = env("FILL_CLIP_L", "clip_l.safetensors")
 FILL_T5 = env("FILL_T5", "t5xxl_fp8_e4m3fn_scaled.safetensors")
 FILL_VAE = env("FILL_VAE", "ae.safetensors")
 KLEIN_CLIP = env("KLEIN_CLIP", "qwen_3_8b_fp8mixed.safetensors")
-METHODS = ("flux2", "flux1_fill", "flux2_klein")
+METHODS = ("flux2", "flux1_fill", "flux2_klein", "flux3_klein")
 FILL_PROMPT = ("A realistic photograph, a natural continuation of the existing scene into the surrounding empty canvas, "
                "consistent lighting, colors, perspective, depth of field and detail. Seamless scene continuation, "
                "no frame, no border, no flat gray margins.")
@@ -56,6 +56,10 @@ BASE_PROMPT = ("Outpaint this image. The flat gray margin around the photo is em
 KLEIN_PROMPT = ("A photograph. The softly blurred areas at the edges are placeholders: paint them as a natural extension of "
                 "the scene, with the same lighting, colour, perspective, depth of field, grain and fine texture as the "
                 "photo. Keep the existing photo unchanged.")
+# The trigger the FLUX.3 Klein outpaint LoRA (AusBoss) was trained on; an optional scene description follows it.
+FLUX3_PROMPT = ("Outpaint the image: replace the solid gray areas with a seamless continuation of the scene, keeping the "
+                "existing picture unchanged.")
+FLUX3_GRAY = (128, 128, 128)
 
 # name -> (type, min, max, default). Strings have no range; they are checked against the server when a run starts.
 SETTINGS = {
@@ -73,6 +77,12 @@ SETTINGS = {
     "klein_seam_correction": (bool, 0, 1, False),
     "klein_lora": (bool, 0, 1, False), "klein_lora_name": (str, 0, 0, ""),
     "klein_lora_strength": (float, 0, 2, 1.0),
+    "klein3_steps": (int, 1, 50, 16), "klein3_megapixels": (float, 0.25, 2, 1.0), "klein3_feathering": (int, 0, 512, 32),
+    "klein3_unet": (str, 0, 0, "flux3-image-klein-int8-convrot.safetensors"),
+    "klein3_clip": (str, 0, 0, "qwen3vl_4b_int8_convrot.safetensors"),
+    "klein3_upscale": (str, 0, 0, "lanczos"), "klein3_seam_correction": (bool, 0, 1, True),
+    "klein3_lora": (bool, 0, 1, True), "klein3_lora_name": (str, 0, 0, "flux-3-image-klein-outpaint.safetensors"),
+    "klein3_lora_strength": (float, 0, 2, 1.5),
     "prompt": (str, 0, 0, ""),
 }
 DEFAULTS = {k: v[3] for k, v in SETTINGS.items()}
@@ -92,6 +102,9 @@ KLEIN_REQUIRED_NODES = ["LoadImage", "LoadImageMask", "ImageScaleToTotalPixels",
                         "CLIPLoader", "VAELoader", "CLIPTextEncode", "VAEEncode", "SetLatentNoiseMask", "ReferenceLatent",
                         "ConditioningZeroOut", "CFGGuider", "Flux2Scheduler", "KSamplerSelect", "RandomNoise",
                         "SamplerCustomAdvanced", "VAEDecode", "PreviewImage"]
+FLUX3_REQUIRED_NODES = ["LoadImage", "ImageScaleToTotalPixels", "GetImageSize", "ImageScale", "UNETLoader", "CLIPLoader",
+                        "VAELoader", "CLIPTextEncode", "VAEEncode", "ReferenceLatent", "ConditioningZeroOut",
+                        "EmptyFlux2LatentImage", "KSampler", "VAEDecode", "PreviewImage"]
 
 
 class ExpandError(RuntimeError):
@@ -214,7 +227,7 @@ def fill_settings(path, values=None, reset=False, defaults=None):
             raise ExpandError(f"bad value for {k}") from e
         if kind in (int, float) and not lo <= v <= hi:
             raise ExpandError(f"{k} must be between {lo} and {hi}")
-        if kind is str and k not in ("prompt", "klein_lora_name") and not v.strip():
+        if kind is str and k not in ("prompt", "klein_lora_name", "klein3_lora_name") and not v.strip():
             raise ExpandError(f"{k} must not be empty")
         if k == "method" and v not in METHODS:
             raise ExpandError(f"unknown generation method: {v}")
@@ -238,6 +251,8 @@ def build_graph(image_name, margins, prompt, seed, s):
         return build_fill_graph(image_name, margins, prompt, seed, s)
     if method == "flux2_klein":
         return build_klein_graph(image_name, margins, prompt, seed, s)
+    if method == "flux3_klein":
+        return build_flux3_graph(image_name, margins, prompt, seed, s)
     if method != "flux2":
         raise ExpandError(f"unknown generation method: {method}")
     left, top, right, bottom = margins
@@ -350,6 +365,44 @@ def build_klein_graph(image_name, margins, prompt, seed, s):
         g["12"]["inputs"]["model"] = ["47", 0]
     if s["klein_upscale"] != "lanczos":
         g["22"] = {"class_type": "UpscaleModelLoader", "inputs": {"model_name": s["klein_upscale"]}}
+        g["23"] = {"class_type": "ImageUpscaleWithModel", "inputs": {"upscale_model": ["22", 0], "image": ["18", 0]}}
+        g["25"]["inputs"]["image"] = ["23", 0]
+    return g
+
+
+def build_flux3_graph(image_name, margins, prompt, seed, s):
+    """FLUX.3 Klein with the outpaint LoRA, after AusBoss's workflow: the picture padded with flat gray is the reference,
+    a fresh latent is sampled (16 steps, CFG 1, euler/simple) and the original is pasted back locally."""
+    text = FLUX3_PROMPT + (f" Scene: {prompt.strip()}" if prompt.strip() else "")
+    g = {
+        "1": {"class_type": "LoadImage", "inputs": {"image": image_name + ".flux3.png"}},
+        "3": {"class_type": "ImageScaleToTotalPixels", "inputs": {"image": ["1", 0], "upscale_method": "lanczos",
+                                                                  "megapixels": float(s["klein3_megapixels"]),
+                                                                  "resolution_steps": 32}},
+        "4": {"class_type": "GetImageSize", "inputs": {"image": ["3", 0]}},
+        "5": {"class_type": "UNETLoader", "inputs": {"unet_name": s["klein3_unet"], "weight_dtype": "default"}},
+        "6": {"class_type": "CLIPLoader", "inputs": {"clip_name": s["klein3_clip"], "type": "flux3", "device": "default"}},
+        "7": {"class_type": "VAELoader", "inputs": {"vae_name": VAE_NAME}},
+        "8": {"class_type": "CLIPTextEncode", "inputs": {"text": text, "clip": ["6", 0]}},
+        "9": {"class_type": "VAEEncode", "inputs": {"pixels": ["3", 0], "vae": ["7", 0]}},
+        "10": {"class_type": "ReferenceLatent", "inputs": {"conditioning": ["8", 0], "latent": ["9", 0]}},
+        "11": {"class_type": "ConditioningZeroOut", "inputs": {"conditioning": ["10", 0]}},
+        "13": {"class_type": "EmptyFlux2LatentImage", "inputs": {"width": ["4", 0], "height": ["4", 1], "batch_size": 1}},
+        "16": {"class_type": "KSampler", "inputs": {
+            "model": ["5", 0], "seed": int(seed), "steps": int(s["klein3_steps"]), "cfg": 1.0, "sampler_name": "euler",
+            "scheduler": "simple", "positive": ["10", 0], "negative": ["11", 0], "latent_image": ["13", 0], "denoise": 1.0}},
+        "18": {"class_type": "VAEDecode", "inputs": {"samples": ["16", 0], "vae": ["7", 0]}},
+        "24": {"class_type": "GetImageSize", "inputs": {"image": ["1", 0]}},
+        "25": {"class_type": "ImageScale", "inputs": {"image": ["18", 0], "upscale_method": "lanczos", "width": ["24", 0],
+                                                      "height": ["24", 1], "crop": "disabled"}},
+        "out": {"class_type": "PreviewImage", "inputs": {"images": ["25", 0]}},
+    }
+    if s.get("klein3_lora"):
+        g["47"] = {"class_type": "LoraLoaderModelOnly", "inputs": {
+            "model": ["5", 0], "lora_name": s["klein3_lora_name"], "strength_model": s["klein3_lora_strength"]}}
+        g["16"]["inputs"]["model"] = ["47", 0]
+    if s["klein3_upscale"] != "lanczos":
+        g["22"] = {"class_type": "UpscaleModelLoader", "inputs": {"model_name": s["klein3_upscale"]}}
         g["23"] = {"class_type": "ImageUpscaleWithModel", "inputs": {"upscale_model": ["22", 0], "image": ["18", 0]}}
         g["25"]["inputs"]["image"] = ["23", 0]
     return g
@@ -785,6 +838,8 @@ def status(settings, url=None, info=None):
     fill = method == "flux1_fill"
     if method == "flux2_klein":
         return _klein_status(settings, info, options)
+    if method == "flux3_klein":
+        return _flux3_status(settings, info, options)
     unets = options("UNETLoader" if fill else "UnetLoaderGGUF", "unet_name")
     upscalers = options("UpscaleModelLoader", "model_name")
     required = list(FILL_REQUIRED_NODES if fill else REQUIRED_NODES)
@@ -888,6 +943,30 @@ def _klein_status(settings, info, options):
             "upscalers": upscalers, "loras": loras}
 
 
+def _flux3_status(settings, info, options):
+    unets, upscalers = options("UNETLoader", "unet_name"), options("UpscaleModelLoader", "model_name")
+    clips, loras = options("CLIPLoader", "clip_name"), options("LoraLoaderModelOnly", "lora_name")
+    required = list(FLUX3_REQUIRED_NODES)
+    if settings["klein3_upscale"] != "lanczos":
+        required += ["UpscaleModelLoader", "ImageUpscaleWithModel"]
+    if settings.get("klein3_lora"):
+        required.append("LoraLoaderModelOnly")
+    missing = [n for n in required if n not in info]
+    problems = ["ComfyUI lacks the nodes: " + ", ".join(missing)] if missing else []
+    wanted = [("FLUX.3 Klein model", unets, settings["klein3_unet"]),
+              ("text encoder", clips, settings["klein3_clip"]),
+              ("VAE", options("VAELoader", "vae_name"), VAE_NAME)]
+    if settings["klein3_upscale"] != "lanczos":
+        wanted.append(("upscale model", upscalers, settings["klein3_upscale"]))
+    problems += [f"{label} '{want}' is not installed" for label, have, want in wanted if want not in have]
+    if settings.get("klein3_lora") and settings["klein3_lora_name"] not in loras:
+        problems.append("Select the installed FLUX.3 Klein outpaint LoRA, or turn the LoRA off")
+    if "CLIPLoader" in info and "flux3" not in options("CLIPLoader", "type"):
+        problems.append("ComfyUI CLIPLoader lacks type 'flux3'; update ComfyUI")
+    return {"ok": not problems, "reachable": True, "message": "; ".join(problems), "unets": unets,
+            "upscalers": upscalers, "loras": loras, "clips": clips}
+
+
 # ---------------------------------------------------------------- generation
 
 def klein_prepare(picture, margins, feather):
@@ -905,6 +984,15 @@ def klein_prepare(picture, margins, feather):
     # Entirely missing pixels must not mix with the placeholder when Gaussian tails reach into the margin.
     blend = Image.fromarray(np.maximum(np.asarray(blend), np.asarray(hard)))
     return {"prepared": prepared, "original": original, "hard": hard, "noise": noise, "blend": blend}
+
+
+def flux3_prepare(picture, margins, feather):
+    """Klein's paste-back geometry, but the model sees the picture on flat gray, as the outpaint LoRA was trained."""
+    prepared = klein_prepare(picture, margins, feather)
+    left, top, right, bottom = margins
+    gray = Image.new("RGB", prepared["original"].size, FLUX3_GRAY)
+    gray.paste(picture.convert("RGB"), (left, top))
+    return {**prepared, "prepared": gray}
 
 
 def klein_colour_match(generated, prepared):
@@ -935,7 +1023,8 @@ def klein_colour_match(generated, prepared):
 
 
 def klein_composite(generated, prepared, settings):
-    if settings["klein_seam_correction"]:
+    key = "klein3_seam_correction" if settings.get("method") == "flux3_klein" else "klein_seam_correction"
+    if settings[key]:
         generated = klein_colour_match(generated, prepared)
     canvas = Image.composite(generated, prepared["original"], prepared["blend"])
     # The RGB already contains the seam blend. Applying its mask again as alpha would square the blend.
@@ -972,6 +1061,9 @@ def expand_variations(picture, margins, prompt, job, seed=-1, settings=None, var
         klein = klein_prepare(kept, pad, s["klein_feathering"])
         comfy.upload(_png(klein["prepared"]), name + ".klein.png")
         comfy.upload(_png(klein["noise"].convert("RGB")), name + ".mask.png")
+    elif s["method"] == "flux3_klein":
+        klein = flux3_prepare(kept, pad, s["klein3_feathering"])
+        comfy.upload(_png(klein["prepared"]), name + ".flux3.png")
     results = []
     for i in range(n):
         if job.cancel:
@@ -991,7 +1083,7 @@ def expand_variations(picture, margins, prompt, job, seed=-1, settings=None, var
 
 
 def expand(comfy, image_name, size, margins, prompt, job, seed, s, *, klein=None):
-    """One generation; Klein returns an opaque single-blend layer, other methods retain their feathered alpha."""
+    """One generation; Klein (FLUX.2 and FLUX.3) returns an opaque single-blend layer, other methods retain their feathered alpha."""
     graph = build_graph(image_name, margins, prompt, seed, s)
     client_id = uuid.uuid4().hex
     pid = comfy.queue(graph, client_id)

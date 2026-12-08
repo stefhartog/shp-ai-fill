@@ -72,6 +72,31 @@ external model locations fail conservatively. Compatible shapes do not prove
 training family, effectiveness or a recommended step count. Follow the adapter's
 publisher guidance and upstream licences; AI Fill downloads no models.
 
+### FLUX.3 Klein: fourth expansion method (Crop & Expand only)
+
+| File | ComfyUI folder | Upstream |
+|---|---|---|
+| `flux3-image-klein-int8-convrot.safetensors` (or the BF16 model) | `models/diffusion_models/` | [black-forest-labs/flux-3-image-klein-comfy](https://huggingface.co/black-forest-labs/flux-3-image-klein-comfy) (licence click) |
+| `qwen3vl_4b_int8_convrot.safetensors` (or the BF16 encoder) | `models/text_encoders/` | same repository |
+| `flux2-vae.safetensors` | `models/vae/` | Same FLUX.2 VAE as dev |
+| `flux-3-image-klein-outpaint.safetensors` | `models/loras/` | AusBoss's FLUX 3 Image Klein Outpaint LoRA ([Civitai](https://civitai.com/models/3003865)), FLUX Kommunity License |
+
+Needs ComfyUI 0.41 or newer (`CLIPLoader` type `flux3`). Only core nodes are used: `UNETLoader`,
+`CLIPLoader`, `VAELoader`, `LoraLoaderModelOnly`, `ReferenceLatent`, `ConditioningZeroOut`,
+`EmptyFlux2LatentImage`, `KSampler` and image scaling; the AusBoss custom nodes are not needed.
+
+The graph follows the LoRA's own workflow: the picture is padded with flat gray `#808080`, scaled to
+about 1 MP (multiple of 32) and given as the reference; a fresh latent is sampled with 16 steps, CFG 1,
+euler/simple, LoRA strength 1.5. The prompt is the LoRA's trigger sentence; AI Fill's prompt field, if
+filled, is added as `Scene: …`. AI Fill then pastes the original back over a 24 px overlap with the
+`klein3_feathering` blend, and seam colour correction (on by default) removes FLUX.3's slight colour
+shift. Settings are independent `klein3_*` fields; the model and the text encoder are separate
+choices, so INT8 (about twice as fast) and BF16 (best quality) files can be switched in the page. Use
+the encoder of the same precision as the model.
+
+The LoRA was trained with the original covering 45–93 % of the canvas: very large expansions (the
+picture below about half the frame) are outside its training range.
+
 The copied `__init__.py` is byte-identical to the existing local node at the time of copying:
 SHA-256 `f14e335bf4ffb87117f767392bb23adef07441c72678b426ca362fd362c161e8`.
 Its docstring explicitly identifies a port of **OpenFill's `quality.seam_field`**; this is

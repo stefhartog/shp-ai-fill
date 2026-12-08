@@ -488,6 +488,7 @@ def autostart_comfy():
 SETUP_METHODS = (("expand", "flux2", "Crop & Expand: FLUX.2 dev"),
                  ("expand", "flux1_fill", "Crop & Expand: FLUX.1 Fill"),
                  ("expand", "flux2_klein", "Crop & Expand: FLUX.2 Klein"),
+                 ("expand", "flux3_klein", "Crop & Expand: FLUX.3 Klein"),
                  ("patch", "flux1_fill", "Patch Fill: FLUX.1 Fill"))
 
 

@@ -43,12 +43,14 @@ class SetupCheckTests(unittest.TestCase):
         self.assertTrue(methods[("patch", "flux1_fill")]["ok"], methods[("patch", "flux1_fill")]["message"])
         self.assertFalse(methods[("expand", "flux2_klein")]["ok"])  # the stub lacks the Klein nodes
         self.assertIn("lacks the nodes", methods[("expand", "flux2_klein")]["message"])
+        self.assertFalse(methods[("expand", "flux3_klein")]["ok"])  # nor the FLUX.3 Klein model
+        self.assertIn("FLUX.3 Klein model", methods[("expand", "flux3_klein")]["message"])
 
         StubComfy.state["drop"] = ["SeamColorCorrect"]
         with patch.object(C.X, "COMFY_URL", url):
             result = C.api_setup({})
         self.assertFalse(result["node"])
-        self.assertFalse(any(m["ok"] for m in result["methods"] if m["method"] != "flux2_klein"))
+        self.assertFalse(any(m["ok"] for m in result["methods"] if m["method"] not in ("flux2_klein", "flux3_klein")))
 
     def test_unreachable_comfy_and_startable_folder(self):
         dead = "http://127.0.0.1:9"
