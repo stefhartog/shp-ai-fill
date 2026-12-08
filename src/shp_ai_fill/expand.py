@@ -943,6 +943,31 @@ def _klein_status(settings, info, options):
             "upscalers": upscalers, "loras": loras}
 
 
+FLUX3_TEXT_LAYERS = 8  # ComfyUI's FLUX.3 encoder stacks 8 hidden layers of Qwen3-VL into the model's text input
+
+
+def flux3_encoder_problem(settings):
+    """Why the selected text encoder cannot feed the selected FLUX.3 model, read from the safetensors headers only
+    (no tensor data, no GPU). None when they fit, or when the files are not in the local ComfyUI models folder."""
+    root = comfy_home() / "models"
+    try:
+        model = _weight_header([root / "diffusion_models", root / "unet"], settings["klein3_unet"])
+        encoder = _weight_header([root / "text_encoders", root / "clip"], settings["klein3_clip"])
+    except (OSError, ValueError, struct.error):
+        return None
+    try:
+        wanted = model["txt_in.weight"]["shape"][1]
+        hidden = next(v["shape"][1] for k, v in encoder.items()
+                      if k.endswith("embed_tokens.weight") and "visual" not in k)
+    except (KeyError, IndexError, TypeError, StopIteration):
+        return (f"text encoder '{settings['klein3_clip']}' or model '{settings['klein3_unet']}' is not a FLUX.3 Klein "
+                "file AI Fill recognises")
+    if hidden * FLUX3_TEXT_LAYERS != wanted:
+        return (f"text encoder '{settings['klein3_clip']}' does not fit the FLUX.3 Klein model (hidden size {hidden}, "
+                f"the model needs {wanted // FLUX3_TEXT_LAYERS}); choose the Qwen3-VL 4B encoder")
+    return None
+
+
 def _flux3_status(settings, info, options):
     unets, upscalers = options("UNETLoader", "unet_name"), options("UpscaleModelLoader", "model_name")
     clips, loras = options("CLIPLoader", "clip_name"), options("LoraLoaderModelOnly", "lora_name")
@@ -961,6 +986,8 @@ def _flux3_status(settings, info, options):
     problems += [f"{label} '{want}' is not installed" for label, have, want in wanted if want not in have]
     if settings.get("klein3_lora") and settings["klein3_lora_name"] not in loras:
         problems.append("Select the installed FLUX.3 Klein outpaint LoRA, or turn the LoRA off")
+    if not problems and (fit := flux3_encoder_problem(settings)):
+        problems.append(fit)
     if "CLIPLoader" in info and "flux3" not in options("CLIPLoader", "type"):
         problems.append("ComfyUI CLIPLoader lacks type 'flux3'; update ComfyUI")
     return {"ok": not problems, "reachable": True, "message": "; ".join(problems), "unets": unets,

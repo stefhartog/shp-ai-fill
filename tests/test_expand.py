@@ -252,6 +252,35 @@ def test_flux3_status():
     assert "flux3" in X._flux3_status(s, info, options)["message"]
 
 
+def test_flux3_encoder_fit(tmp):
+    def header(folder, name, tensors):
+        path = tmp / "models" / folder / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        data = json.dumps(tensors).encode()
+        path.write_bytes(struct.pack("<Q", len(data)) + data)
+
+    header("diffusion_models", "flux3.safetensors", {"txt_in.weight": {"shape": [3072, 20480]}})
+    header("diffusion_models", "flux2.safetensors", {"double_blocks.0.img_attn.qkv.weight": {"shape": [12288, 4096]}})
+    header("text_encoders", "qwen3vl_4b.safetensors", {"model.visual.pos_embed.weight": {"shape": [2304, 1024]},
+                                                       "model.language_model.embed_tokens.weight": {"shape": [151936, 2560]}})
+    header("text_encoders", "qwen3vl_8b.safetensors", {"model.embed_tokens.weight": {"shape": [151936, 4096]}})
+    s = dict(X.DEFAULTS, method="flux3_klein", klein3_unet="flux3.safetensors", klein3_clip="qwen3vl_4b.safetensors")
+    with patch.dict(X.os.environ, {"AIFILL_COMFY_DIR": str(tmp)}):
+        assert X.flux3_encoder_problem(s) is None
+        assert "4096" in X.flux3_encoder_problem(dict(s, klein3_clip="qwen3vl_8b.safetensors"))
+        assert "recognises" in X.flux3_encoder_problem(dict(s, klein3_unet="flux2.safetensors"))
+        assert X.flux3_encoder_problem(dict(s, klein3_clip="elsewhere.safetensors")) is None  # not local: ComfyUI decides
+        info = {node: {} for node in X.FLUX3_REQUIRED_NODES + ["LoraLoaderModelOnly"]}
+        opts = {("UNETLoader", "unet_name"): ["flux3.safetensors"],
+                ("CLIPLoader", "clip_name"): ["qwen3vl_4b.safetensors", "qwen3vl_8b.safetensors"],
+                ("CLIPLoader", "type"): ["flux3"], ("VAELoader", "vae_name"): [X.VAE_NAME],
+                ("LoraLoaderModelOnly", "lora_name"): [s["klein3_lora_name"]]}
+        options = lambda node, field: opts.get((node, field), [])
+        assert X._flux3_status(s, info, options)["ok"]
+        r = X._flux3_status(dict(s, klein3_clip="qwen3vl_8b.safetensors"), info, options)
+        assert not r["ok"] and "does not fit" in r["message"]
+
+
 def test_flux3_prepare_and_run(tmp):
     rng = np.random.default_rng(3)
     picture = Image.fromarray(rng.integers(60, 170, (200, 160, 3), dtype=np.uint8))

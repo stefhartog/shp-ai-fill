@@ -91,9 +91,10 @@ euler/simple, LoRA strength 1.5. The prompt is the LoRA's trigger sentence; AI F
 filled, is added as `Scene: …`. AI Fill then pastes the original back over a 24 px overlap with the
 `klein3_feathering` blend, and seam colour correction (on by default) removes FLUX.3's slight colour
 shift. Settings are independent `klein3_*` fields; the model and the text encoder are separate
-choices, so INT8 (about twice as fast) and BF16 (best quality) files can be switched in the page. Any
-encoder works with any model; the BF16 encoder is optional (the prompt is mostly the fixed trigger), and
-the INT8 encoder with the BF16 model saves memory.
+choices, so INT8 (about twice as fast) and BF16 (best quality) files can be switched in the page. Either
+precision of the 4B encoder works with either model; the BF16 encoder is optional (the prompt is mostly the fixed trigger), and
+the INT8 encoder with the BF16 model saves memory. The Qwen3-VL 8B encoder does not fit: the setup check
+reads the safetensors headers (model `txt_in` width = 8 encoder layers × hidden size) and says so before a run.
 
 The LoRA was trained with the original covering 45–93 % of the canvas: very large expansions (the
 picture below about half the frame) are outside its training range.
