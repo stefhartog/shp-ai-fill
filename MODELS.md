@@ -105,8 +105,10 @@ outpaint LoRA is trained on gray borders, not holes) and also needs `SetLatentNo
 no mask input. So AI Fill combines three things on the context crop around the painted patch:
 masked sampling (only the patch, grown by 16 px, is generated; the rest of the latent is put back every
 step), the crop itself as the edit reference, and a box prompt in the format of ComfyUI's
-`Flux3LayoutPrompt` (`In <ref_image_0>, remove what is in <obj_1> …`, or `replace … with <your prompt>`,
-followed by the box in thousandths). The result is pasted back inside the painted patch with the
+`Flux3LayoutPrompt` (`In <ref_image_0>, completely remove everything inside <obj_1> …`, or
+`replace … with <your prompt>`, followed by the box in thousandths). The crop is at most twice the tight crop
+around the patch on each side, whatever the context slider says: when the patch is small in a large picture,
+Klein redraws what it sees in the reference instead of removing it. The result is pasted back inside the painted patch with the
 `patch3_feathering` inward feather, as with FLUX.1 Fill. Its settings are `patch3_*` fields in Patch
 Fill's own settings file: 16 steps, about 1 MP, feather 16 px.
 

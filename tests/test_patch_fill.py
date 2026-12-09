@@ -70,7 +70,7 @@ class PatchTests(unittest.TestCase):
         mask = Image.new("L", picture.size)
         mask.paste(255, (150, 100, 230, 170))
         settings = {"method": "flux3_klein", "patch_context": 42, "patch3_feathering": 8}
-        bounds = X.patch_bounds(mask, 42)
+        bounds = X.patch3_bounds(mask, 42)
         region_mask = mask.crop(bounds)
         client = self.client()
         client.view.return_value = X._png(Image.new("RGB", (bounds[2] - bounds[0], bounds[3] - bounds[1]), (9, 99, 199)))
@@ -99,7 +99,8 @@ class PatchTests(unittest.TestCase):
         self.assertEqual(graph["6"]["inputs"], {"clip_name": X.DEFAULTS["patch3_clip"], "type": "flux3", "device": "default"})
         self.assertEqual(graph["3"]["inputs"]["megapixels"], 1.0)
         text = graph["8"]["inputs"]["text"]
-        self.assertIn("remove what is in <obj_1>", text)
+        self.assertIn("completely remove everything inside <obj_1>", text)
+        self.assertEqual(json.loads(text[text.index("["):])[0]["desc"], "unwanted content to remove")
         self.assertEqual(json.loads(text[text.index("["):])[0]["bbox"], list(X.patch3_box(region_mask)))
         expected = Image.composite(Image.new("RGB", picture.size, (9, 99, 199)), picture, X.patch_alpha(mask, 8))
         np.testing.assert_array_equal(result["canvas"], expected)
@@ -111,11 +112,29 @@ class PatchTests(unittest.TestCase):
         self.assertEqual(X.patch3_box(mask), (200, 250, 600, 750))
         text = X.patch3_prompt(" a silver ring ", (1, 2, 3, 4))
         self.assertTrue(text.startswith("In <ref_image_0>, replace what is in <obj_1> with a silver ring, "))
-        self.assertEqual(json.loads(text[text.index("["):]), [{"id": "obj_1", "bbox": [1, 2, 3, 4], "desc": "the area to fill"}])
+        self.assertEqual(json.loads(text[text.index("["):]), [{"id": "obj_1", "bbox": [1, 2, 3, 4], "desc": "the area to replace"}])
         s = dict(X.DEFAULTS, patch3_lora=True, patch3_lora_name="edit.safetensors", patch3_lora_strength=0.8)
         graph = X.build_patch3_graph("a.png", "m.png", "", (0, 0, 1000, 1000), 1, s)
         self.assertEqual(graph["16"]["inputs"]["model"], ["47", 0])
         self.assertEqual(graph["47"]["inputs"]["strength_model"], 0.8)
+
+    def test_flux3_klein_context_is_capped_around_the_patch(self):
+        mask = Image.new("L", (4000, 5000))
+        mask.paste(255, (2000, 2500, 2600, 3000))
+        tight = X.patch_bounds(mask, 0)
+        self.assertEqual(X.patch3_bounds(mask, 0), tight)
+        capped = X.patch3_bounds(mask, 100)
+        self.assertEqual((capped[2] - capped[0], capped[3] - capped[1]),
+                         (2 * (tight[2] - tight[0]), 2 * (tight[3] - tight[1])))
+        self.assertEqual(((capped[0] + capped[2]) // 2, (capped[1] + capped[3]) // 2),
+                         ((tight[0] + tight[2]) // 2, (tight[1] + tight[3]) // 2))
+        for context in range(0, 101, 10):  # within the user's context and around the tight crop
+            bounds, wide = X.patch3_bounds(mask, context), X.patch_bounds(mask, context)
+            self.assertTrue(wide[0] <= bounds[0] <= tight[0] and wide[1] <= bounds[1] <= tight[1])
+            self.assertTrue(tight[2] <= bounds[2] <= wide[2] and tight[3] <= bounds[3] <= wide[3])
+        edge = Image.new("L", (4000, 5000))
+        edge.paste(255, (0, 0, 300, 300))
+        self.assertEqual(X.patch3_bounds(edge, 100)[:2], (0, 0))
 
     def test_flux3_klein_status_checks_the_patch_fields(self):
         s = dict(X.DEFAULTS, method="flux3_klein")

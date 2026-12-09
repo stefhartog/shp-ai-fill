@@ -500,13 +500,33 @@ def build_patch_graph(image_name, mask_name, prompt, seed, settings):
 
 def patch3_prompt(prompt, box):
     """FLUX.3 Klein edits the box it is told about: an instruction citing <obj_1>, then its layout table (the format of
-    ComfyUI's Flux3LayoutPrompt: [ymin, xmin, ymax, xmax] in thousandths of the image)."""
+    ComfyUI's Flux3LayoutPrompt: [ymin, xmin, ymax, xmax] in thousandths of the image).
+    The empty prompt must say firmly what goes: a mild "fill it with the surroundings" makes Klein redraw what it sees.
+    """
     what = prompt.strip()
-    text = (f"In <ref_image_0>, replace what is in <obj_1> with {what}, " if what else
-            "In <ref_image_0>, remove what is in <obj_1> and fill it with a seamless, realistic continuation of the "
-            "surroundings, ")
-    text += "matching their lighting, colour, texture and grain. Keep everything else unchanged."
-    return f"{text} {json.dumps([{'id': 'obj_1', 'bbox': list(box), 'desc': 'the area to fill'}])}"
+    if what:
+        text = (f"In <ref_image_0>, replace what is in <obj_1> with {what}, matching the surroundings' lighting, "
+                "colour, texture and grain. Keep everything else unchanged.")
+        desc = "the area to replace"
+    else:
+        text = ("In <ref_image_0>, completely remove everything inside <obj_1> (marks, objects, tattoos, text, "
+                "blemishes) so that it shows only the clean underlying surface, continuing the surrounding texture, "
+                "grain and lighting. Keep everything else unchanged.")
+        desc = "unwanted content to remove"
+    return f"{text} {json.dumps([{'id': 'obj_1', 'bbox': list(box), 'desc': desc}])}"
+
+
+PATCH3_CONTEXT = 2  # FLUX.3's crop is at most this many times the tight crop per side
+
+
+def patch3_bounds(mask, context=100):
+    """patch_bounds, capped for FLUX.3: when the patch is small in a big context, Klein redraws what is there (it sees
+    it in the reference) instead of removing it, so the crop is kept within PATCH3_CONTEXT x the tight crop."""
+    left, top, right, bottom = patch_bounds(mask, context)
+    tl, tt, tr, tb = patch_bounds(mask, 0)
+    half_w, half_h = (tr - tl) * PATCH3_CONTEXT // 2, (tb - tt) * PATCH3_CONTEXT // 2
+    cx, cy = (tl + tr) // 2, (tt + tb) // 2
+    return max(left, cx - half_w), max(top, cy - half_h), min(right, cx + half_w), min(bottom, cy + half_h)
 
 
 def patch3_box(mask):
@@ -620,7 +640,7 @@ def patch_variations(picture, mask, prompt, job, seed=-1, settings=None, variati
     alpha = patch_alpha(mask, settings["patch3_feathering" if flux3 else "fill_feathering"])
     if not alpha.getextrema()[1]:
         raise ExpandError("patch is too faint for this feathering; paint a larger patch or reduce feather px")
-    bounds = patch_bounds(mask, settings.get("patch_context", 100))
+    bounds = (patch3_bounds if flux3 else patch_bounds)(mask, settings.get("patch_context", 100))
     region, region_mask, region_alpha = picture.crop(bounds), mask.crop(bounds), alpha.crop(bounds)
     if job.cancel:
         raise Cancelled()
