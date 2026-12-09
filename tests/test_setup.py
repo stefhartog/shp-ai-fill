@@ -45,6 +45,7 @@ class SetupCheckTests(unittest.TestCase):
         self.assertIn("lacks the nodes", methods[("expand", "flux2_klein")]["message"])
         self.assertFalse(methods[("expand", "flux3_klein")]["ok"])  # nor the FLUX.3 Klein model
         self.assertIn("FLUX.3 Klein model", methods[("expand", "flux3_klein")]["message"])
+        self.assertIn("FLUX.3 Klein model", methods[("patch", "flux3_klein")]["message"])
 
         StubComfy.state["drop"] = ["SeamColorCorrect"]
         with patch.object(C.X, "COMFY_URL", url):

@@ -65,6 +65,71 @@ class PatchTests(unittest.TestCase):
         client.view.return_value = X._png(self.generated)
         return client
 
+    def test_flux3_klein_masked_edit_graph_uploads_and_composite(self):
+        picture = Image.fromarray(np.random.default_rng(7).integers(0, 256, (300, 400, 3), dtype=np.uint8))
+        mask = Image.new("L", picture.size)
+        mask.paste(255, (150, 100, 230, 170))
+        settings = {"method": "flux3_klein", "patch_context": 42, "patch3_feathering": 8}
+        bounds = X.patch_bounds(mask, 42)
+        region_mask = mask.crop(bounds)
+        client = self.client()
+        client.view.return_value = X._png(Image.new("RGB", (bounds[2] - bounds[0], bounds[3] - bounds[1]), (9, 99, 199)))
+        with patch.object(X, "status", return_value={"ok": True}) as status, patch.object(X, "Comfy", return_value=client):
+            result = X.patch_variations(picture, mask, "", X.Job(), seed=5, settings=settings)[0]
+        self.assertEqual(status.call_args.kwargs["mode"], "patch")
+        with Image.open(io.BytesIO(client.upload.call_args_list[1].args[0])) as uploaded:
+            noise = np.asarray(uploaded.convert("L"))
+        np.testing.assert_array_equal(noise, np.asarray(X.patch3_noise(region_mask)))
+        self.assertTrue((noise[np.asarray(region_mask) > 0] == 255).all())  # the grown mask covers the painted one
+        graph = client.queue.call_args.args[0]
+        kinds = {node["class_type"] for node in graph.values()}
+        self.assertFalse(kinds & {"DualCLIPLoader", "InpaintModelConditioning", "FluxGuidance", "LoraLoaderModelOnly",
+                                  "EmptyFlux2LatentImage"})
+        for nid, node in graph.items():
+            for value in node["inputs"].values():
+                if isinstance(value, list):
+                    self.assertIn(value[0], graph, (nid, value))
+        sampler = graph["16"]["inputs"]
+        self.assertEqual((sampler["seed"], sampler["steps"], sampler["cfg"], sampler["sampler_name"],
+                          sampler["scheduler"], sampler["denoise"]), (5, 16, 1.0, "euler", "simple", 1.0))
+        self.assertEqual(sampler["latent_image"], ["39", 0])
+        self.assertEqual(graph["39"]["inputs"], {"samples": ["9", 0], "mask": ["34m", 0]})
+        self.assertEqual(graph["30"]["inputs"]["image"], "mask.png")
+        self.assertEqual(graph["10"]["inputs"]["latent"], ["9", 0])  # the context region is the edit reference
+        self.assertEqual(graph["6"]["inputs"], {"clip_name": X.DEFAULTS["patch3_clip"], "type": "flux3", "device": "default"})
+        self.assertEqual(graph["3"]["inputs"]["megapixels"], 1.0)
+        text = graph["8"]["inputs"]["text"]
+        self.assertIn("remove what is in <obj_1>", text)
+        self.assertEqual(json.loads(text[text.index("["):])[0]["bbox"], list(X.patch3_box(region_mask)))
+        expected = Image.composite(Image.new("RGB", picture.size, (9, 99, 199)), picture, X.patch_alpha(mask, 8))
+        np.testing.assert_array_equal(result["canvas"], expected)
+        np.testing.assert_array_equal(np.asarray(result["layer"])[..., 3], X.patch_alpha(mask, 8))
+
+    def test_flux3_klein_prompt_box_and_lora(self):
+        mask = Image.new("L", (200, 100))
+        mask.paste(255, (50, 20, 150, 60))
+        self.assertEqual(X.patch3_box(mask), (200, 250, 600, 750))
+        text = X.patch3_prompt(" a silver ring ", (1, 2, 3, 4))
+        self.assertTrue(text.startswith("In <ref_image_0>, replace what is in <obj_1> with a silver ring, "))
+        self.assertEqual(json.loads(text[text.index("["):]), [{"id": "obj_1", "bbox": [1, 2, 3, 4], "desc": "the area to fill"}])
+        s = dict(X.DEFAULTS, patch3_lora=True, patch3_lora_name="edit.safetensors", patch3_lora_strength=0.8)
+        graph = X.build_patch3_graph("a.png", "m.png", "", (0, 0, 1000, 1000), 1, s)
+        self.assertEqual(graph["16"]["inputs"]["model"], ["47", 0])
+        self.assertEqual(graph["47"]["inputs"]["strength_model"], 0.8)
+
+    def test_flux3_klein_status_checks_the_patch_fields(self):
+        s = dict(X.DEFAULTS, method="flux3_klein")
+        info = {node: {} for node in X.PATCH3_REQUIRED_NODES}
+        opts = {("UNETLoader", "unet_name"): [s["patch3_unet"]], ("CLIPLoader", "clip_name"): [s["patch3_clip"]],
+                ("CLIPLoader", "type"): ["flux3"], ("VAELoader", "vae_name"): [X.VAE_NAME]}
+        options = lambda node, field: opts.get((node, field), [])
+        self.assertTrue(X._flux3_status(s, info, options, "patch3_")["ok"])  # no LoRA, no upscaler needed
+        crop = X._flux3_status(s, info, options)  # Crop & Expand wants its outpaint LoRA and its own nodes
+        self.assertFalse(crop["ok"])
+        self.assertIn("not installed", X._flux3_status(dict(s, patch3_unet="x.safetensors"), info, options, "patch3_")["message"])
+        del info["SetLatentNoiseMask"]
+        self.assertIn("SetLatentNoiseMask", X._flux3_status(s, info, options, "patch3_")["message"])
+
     def test_preserves_dimensions_outside_and_feathers_only_inward(self):
         for feather in (0, 8, 64):
             client = self.client()
@@ -377,6 +442,23 @@ class PatchPersistenceTests(unittest.TestCase):
             state["thread"].join(5)
             self.assertEqual(generate_expand.call_args.args[2], "expand prompt")
             self.assertEqual(generate_expand.call_args.args[5]["fill_steps"], 17)
+
+    def test_patch_method_choice_is_saved_kept_in_presets_and_reset(self):
+        self.assertEqual(S.api_settings(self.request)["method"], "flux1_fill")
+        chosen = S.api_settings({**self.request, "values": {"method": "flux3_klein", "patch3_steps": 12}})
+        self.assertEqual((chosen["method"], chosen["patch3_steps"]), ("flux3_klein", 12))
+        self.assertEqual(S.api_settings({})["method"], "flux2")  # Crop & Expand keeps its own method
+        S.api_preset_save({**self.request, "name": "flux3"})
+        self.assertEqual(S.api_presets(self.request)["presets"]["flux3"]["method"], "flux3_klein")
+        S.api_preset_load({**self.request, "name": None})
+        self.assertEqual(S.api_settings(self.request)["method"], "flux1_fill")
+        S.api_preset_load({**self.request, "name": "flux3"})
+        loaded = S.api_settings(self.request)
+        self.assertEqual((loaded["method"], loaded["patch3_steps"]), ("flux3_klein", 12))
+        with patch.object(X, "status", return_value={"ok": True}) as status:
+            S.api_status(self.request)
+        self.assertEqual(status.call_args.kwargs["mode"], "patch")
+        self.assertEqual(status.call_args.args[0]["method"], "flux3_klein")
 
     def test_invalid_mode_settings_do_not_change_either_existing_file(self):
         S.api_settings(self.request)

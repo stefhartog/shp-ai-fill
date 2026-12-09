@@ -110,7 +110,7 @@
 <header class="tools-header">
   <nav id="viewTabs" aria-label="AI Fill views" role="tablist">
     <button id="tab-expand" role="tab" aria-selected="true" data-view="expand" title="Reframe the picture and generate the surroundings.">Crop &amp; Expand</button>
-    <button id="tab-patch" role="tab" aria-selected="false" data-view="patch" tabindex="-1" title="Paint an area and replace it with FLUX.1 Fill.">Patch Fill</button>
+    <button id="tab-patch" role="tab" aria-selected="false" data-view="patch" tabindex="-1" title="Paint an area and replace it with FLUX.1 Fill or FLUX.3 Klein.">Patch Fill</button>
     <button id="tab-settings" role="tab" aria-selected="false" data-view="settings" tabindex="-1" title="Theme, connection, ComfyUI setup check and About">Settings &amp; Info</button>
   </nav>
 </header>
@@ -371,7 +371,7 @@ function xButtons() {
   $('xGet').disabled = blocked; $('xFiles').disabled = blocked; $('xConnection').disabled = blocked; $('xPhotoshopPair').disabled = blocked; $('xPhotoshopRevoke').disabled = blocked; document.querySelectorAll('#xVariations button').forEach(e => e.disabled = blocked); document.querySelectorAll('#xAdv input,#xAdv select').forEach(e => e.disabled = blocked);
   document.querySelectorAll('#xRatios button,#xPrompt').forEach(e=>e.disabled=blocked);
   $('xFreeMemory').disabled = blocked;
-  if ($('smethod')) $('smethod').disabled = blocked || X.mode==='patch';
+  if ($('smethod')) $('smethod').disabled = blocked;
   if($('presetSel')){$('presetSel').disabled=blocked||!X.presetsReady;$('presetNew').disabled=blocked||!X.presetsReady;presetButtons();}
 }
 BASE_RATIOS.forEach((r, i) => { const b = document.createElement('button'); b.dataset.i = i; b.title = 'Click again to flip it (landscape / portrait).';
@@ -759,14 +759,17 @@ const SETKEYS = ['guidance','steps','megapixels','feathering','unet','upscale','
 const FILLKEYS = ['guidance','steps','megapixels','feathering','unet','upscale'];
 const KLEINKEYS = ['steps','megapixels','feathering','unet','upscale','seam_correction','lora','lora_name','lora_strength'];
 const KLEIN3KEYS = [...KLEINKEYS, 'clip'];
+const PATCH3KEYS = ['steps','megapixels','feathering','unet','clip','lora','lora_name','lora_strength'];
+const PATCH_METHODS = ['flux1_fill', 'flux3_klein'];
 const CONTROLKEYS = [...SETKEYS, 'lora_name', 'lora_strength', 'clip'];
 let savedSettings = {};
-const isFill = () => X.mode === 'patch' || $('smethod').value === 'flux1_fill';
-const isKlein = () => !isFill() && $('smethod').value === 'flux2_klein';
-const isKlein3 = () => !isFill() && $('smethod').value === 'flux3_klein';
-const familyKeys = () => isFill() ? FILLKEYS : isKlein() ? KLEINKEYS : isKlein3() ? KLEIN3KEYS : SETKEYS;
-const settingKey = k => isFill() && FILLKEYS.includes(k) ? 'fill_' + k : isKlein() && KLEINKEYS.includes(k) ? 'klein_' + k
-  : isKlein3() && KLEIN3KEYS.includes(k) ? 'klein3_' + k : k;
+const isFill = () => $('smethod').value === 'flux1_fill';
+const isPatch3 = () => X.mode === 'patch' && $('smethod').value === 'flux3_klein';
+const isKlein = () => X.mode !== 'patch' && $('smethod').value === 'flux2_klein';
+const isKlein3 = () => X.mode !== 'patch' && $('smethod').value === 'flux3_klein';
+const familyKeys = () => isFill() ? FILLKEYS : isPatch3() ? PATCH3KEYS : isKlein() ? KLEINKEYS : isKlein3() ? KLEIN3KEYS : SETKEYS;
+const settingKey = k => isFill() && FILLKEYS.includes(k) ? 'fill_' + k : isPatch3() && PATCH3KEYS.includes(k) ? 'patch3_' + k
+  : isKlein() && KLEINKEYS.includes(k) ? 'klein_' + k : isKlein3() && KLEIN3KEYS.includes(k) ? 'klein3_' + k : k;
 const SL = {};
 function slider(parent, key, label, min, max, step, tip) {
   const row = document.createElement('div'); row.className = 'row';
@@ -806,19 +809,23 @@ function showSettings(v) {
   $('xPrompt').value=v.prompt || '';
   $('xContext').value=v.patch_context ?? 100;
   contextReadout();
-  $('smethod').value = X.mode==='patch'?'flux1_fill':v.method || 'flux2';
-  const fill = isFill(), klein3 = isKlein3(), klein = isKlein() || klein3;
-  $('smethod').closest('.row').querySelector('label').title = X.mode==='patch' ? 'Patch Fill uses FLUX.1 Fill with its own saved settings and presets, through the shared ComfyUI connection.' : 'Generation model family for expansion.';
+  [...$('smethod').options].forEach(o => { o.hidden = X.mode === 'patch' && !PATCH_METHODS.includes(o.value); });
+  $('smethod').value = X.mode==='patch' ? (PATCH_METHODS.includes(v.method) ? v.method : 'flux1_fill') : v.method || 'flux2';
+  $('smethod').querySelector('option[value="flux3_klein"]').textContent = X.mode==='patch' ? 'FLUX.3 klein (masked edit)' : 'FLUX.3 klein (outpaint LoRA)';
+  const fill = isFill(), patch3 = isPatch3(), klein3 = isKlein3() || patch3, klein = isKlein() || klein3;
+  $('smethod').closest('.row').querySelector('label').title = X.mode==='patch' ? 'Patch Fill model: FLUX.1 Fill (an inpainting model) or FLUX.3 klein (an edit model, told which box to change and limited to the painted patch). Patch Fill keeps its own settings and presets.' : 'Generation model family for expansion.';
   $('sguidance').max = fill ? 100 : 10;
   $('sguidance').step = fill ? 1 : 0.5;
-  $('ssteps').closest('.row').querySelector('label').title = fill ? 'Native Fill sampling steps (default 28).' : klein3 ? 'Sampling steps for FLUX.3 klein with the outpaint LoRA (default 16).' : klein ? 'Sampling steps for the distilled klein model (default 4).' : 'Sampling steps: 8 with the Turbo LoRA, about 20 without.';
+  $('ssteps').closest('.row').querySelector('label').title = fill ? 'Native Fill sampling steps (default 28).' : patch3 ? 'Sampling steps for FLUX.3 klein (default 16).' : klein3 ? 'Sampling steps for FLUX.3 klein with the outpaint LoRA (default 16).' : klein ? 'Sampling steps for the distilled klein model (default 4).' : 'Sampling steps: 8 with the Turbo LoRA, about 20 without.';
   $('sfeathering').closest('.row').querySelector('label').title = X.mode==='patch' ? 'Feather inward from the painted boundary in source pixels; unpainted pixels stay untouched.' : klein ? 'Gaussian RGB blend over a 24 px inward overlap; source-pixel feather width. Zero keeps a hard join. Applied once, including on placement.' : 'How far the original fades into the new area at the seam.';
   $('sunetLabel').title = fill ? 'Full FLUX.1 Fill safetensors weights, loaded FP8. Not FLUX dev, Kontext or Nunchaku.' : klein3 ? 'FLUX.3 klein diffusion model, INT8 (faster) or BF16 (best quality).' : klein ? 'FLUX.2 klein safetensors diffusion model (Qwen text encoder, CFG 1; optional Klein-compatible LoRA).' : 'GGUF diffusion model.';
   ['lora','seam_correction'].forEach(k => { $('s' + k).closest('.row').hidden = fill; });
+  $('sseam_correction').closest('.row').hidden = fill || patch3;
+  $('supscale').closest('.row').hidden = patch3;
   $('kleinLoraRow').hidden = !klein;
   $('klein3ClipRow').hidden = !klein3;
-  $('slora').closest('.row').querySelector('label').textContent = klein3 ? 'outpaint lora' : 'turbo lora';
-  $('slora_name').closest('.row').querySelector('label').title = klein3 ? 'The FLUX.3 Klein outpaint LoRA (AusBoss), trained at strength 1.5.' : 'Requires weights made for the selected Klein model. FLUX.2 dev Turbo and FLUX.1 LoRAs are incompatible; unknown weight formats are rejected.';
+  $('slora').closest('.row').querySelector('label').textContent = patch3 ? 'lora' : klein3 ? 'outpaint lora' : 'turbo lora';
+  $('slora_name').closest('.row').querySelector('label').title = patch3 ? 'Optional FLUX.3 Klein LoRA. The outpaint LoRA is trained for gray borders, not patches.' : klein3 ? 'The FLUX.3 Klein outpaint LoRA (AusBoss), trained at strength 1.5.' : 'Requires weights made for the selected Klein model. FLUX.2 dev Turbo and FLUX.1 LoRAs are incompatible; unknown weight formats are rejected.';
   $('slora_name').closest('.row').querySelector('label').textContent = klein3 ? 'LoRA' : 'Klein LoRA';
   $('slora_strength').closest('.row').hidden = !klein;
   $('sguidance').closest('.row').hidden = klein;
@@ -920,9 +927,9 @@ async function loadStatus() {
   showSettings(r.settings);
   fillSelect('sunet', r.unets, r.settings[settingKey('unet')]);
   fillSelect('supscale', ['lanczos', ...r.upscalers], r.settings[settingKey('upscale')]);
-  fillSelect('slora_name', ['', ...(r.loras || [])], r.settings[isKlein3() ? 'klein3_lora_name' : 'klein_lora_name'] || '');
-  if (isKlein3()) fillSelect('sclip', r.clips || [], r.settings.klein3_clip);
-  $('slora_name').querySelector('option[value=""]').textContent = isKlein3() ? 'Select the outpaint LoRA' : 'Select Klein-compatible weights';
+  fillSelect('slora_name', ['', ...(r.loras || [])], r.settings[settingKey('lora_name')] || '');
+  if (isKlein3() || isPatch3()) fillSelect('sclip', r.clips || [], r.settings[settingKey('clip')]);
+  $('slora_name').querySelector('option[value=""]').textContent = isKlein3() ? 'Select the outpaint LoRA' : isPatch3() ? 'Select a FLUX.3 Klein LoRA' : 'Select Klein-compatible weights';
   $('supscale').querySelector('option[value="lanczos"]').textContent = 'Lanczos (no model)';
   X.ready = r.ok;
   if (!X.running) $('xRun').title = r.message || 'Generate the new area with ComfyUI. The picture itself is not changed.';
@@ -979,7 +986,7 @@ $('xContext').onchange = () => saveSettings({patch_context:+$('xContext').value}
 const presets = {presets: {}, last: null};
 let presetSnap = '';
 const curSettings = () => {
-  const o = {...savedSettings, prompt:$('xPrompt').value, method: X.mode==='patch'?savedSettings.method:$('smethod').value};
+  const o = {...savedSettings, prompt:$('xPrompt').value, method: $('smethod').value};
   if(X.mode==='patch')o.patch_context=+$('xContext').value;
   delete o.fill_clip_device;
   CONTROLKEYS.filter(k => familyKeys().includes(k)).forEach(k => {

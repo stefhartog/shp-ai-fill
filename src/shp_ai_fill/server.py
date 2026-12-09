@@ -49,7 +49,8 @@ DIRS = []
 BRIDGE = {"b": None}
 PHOTOSHOP = {"broker": None, "bridge": None}
 STATE = {"img": None, "name": None, "doc": None, "job": X.Job(), "thread": None, "seq": 0, "imgs": {}}
-PATCH_KEYS = ({key for key in X.DEFAULTS if key.startswith("fill_")} - {"fill_clip_device"}) | {"prompt", "patch_context"}
+PATCH_KEYS = ({key for key in X.DEFAULTS if key.startswith(("fill_", "patch3_"))} - {"fill_clip_device"}) | {
+    "prompt", "patch_context"}
 PATCH_DEFAULTS = {**X.DEFAULTS, **X.PATCH_DEFAULTS, "method": "flux1_fill"}
 
 
@@ -61,7 +62,8 @@ def crop_mode(req):
 
 
 def patch_settings(values):
-    return {**{key: values.get(key, PATCH_DEFAULTS[key]) for key in PATCH_KEYS}, "method": "flux1_fill"}
+    method = values.get("method") if values.get("method") in X.PATCH_METHODS else "flux1_fill"
+    return {**{key: values.get(key, PATCH_DEFAULTS[key]) for key in PATCH_KEYS}, "method": method}
 
 
 def initialize_patch():
@@ -88,9 +90,9 @@ def mode_settings(req, values=None, reset=False):
     values = dict(values or {})
     if mode == "patch":
         if values.keys() - PATCH_KEYS - {"fill_clip_device", "method"}:
-            raise X.ExpandError("Patch Fill accepts only Fill settings")
-        if "method" in values and values["method"] != "flux1_fill":
-            raise X.ExpandError("Patch Fill requires FLUX.1 Fill")
+            raise X.ExpandError("Patch Fill accepts only its own settings")
+        if "method" in values and values["method"] not in X.PATCH_METHODS:
+            raise X.ExpandError("Patch Fill uses FLUX.1 Fill or FLUX.3 Klein")
         if reset:
             values["method"] = "flux1_fill"
     elif values.keys() & X.PATCH_DEFAULTS.keys():
@@ -100,7 +102,8 @@ def mode_settings(req, values=None, reset=False):
         X.fill_settings(SETTINGS_FILE, {"fill_clip_device": result["fill_clip_device"]})
         shared = result["fill_clip_device"]
     if mode == "patch":
-        result.update(method="flux1_fill", fill_clip_device=shared)
+        result.update(method=result["method"] if result["method"] in X.PATCH_METHODS else "flux1_fill",
+                      fill_clip_device=shared)
     elif reset:
         result = X.fill_settings(SETTINGS_FILE, {"fill_clip_device": shared})
     return result
@@ -390,7 +393,7 @@ def api_status(req):
     """Is ComfyUI reachable and complete; plus the settings and the model lists for the page."""
     settings = mode_settings(req)
     defaults = PATCH_DEFAULTS if crop_mode(req) == "patch" else X.DEFAULTS
-    return {**X.status(settings), "settings": settings, "defaults": defaults, "comfy": X.COMFY_URL}
+    return {**X.status(settings, mode=crop_mode(req)), "settings": settings, "defaults": defaults, "comfy": X.COMFY_URL}
 
 
 def api_comfy_free(req):
@@ -489,7 +492,8 @@ SETUP_METHODS = (("expand", "flux2", "Crop & Expand: FLUX.2 dev"),
                  ("expand", "flux1_fill", "Crop & Expand: FLUX.1 Fill"),
                  ("expand", "flux2_klein", "Crop & Expand: FLUX.2 Klein"),
                  ("expand", "flux3_klein", "Crop & Expand: FLUX.3 Klein"),
-                 ("patch", "flux1_fill", "Patch Fill: FLUX.1 Fill"))
+                 ("patch", "flux1_fill", "Patch Fill: FLUX.1 Fill"),
+                 ("patch", "flux3_klein", "Patch Fill: FLUX.3 Klein"))
 
 
 def app_version():
@@ -512,7 +516,7 @@ def api_setup(req):
             ok, message = False, "ComfyUI is not responding" if busy else "ComfyUI is not reachable"
         else:
             try:
-                result = X.status({**mode_settings({"mode": mode}), "method": method}, info=info)
+                result = X.status({**mode_settings({"mode": mode}), "method": method}, info=info, mode=mode)
                 ok, message = result["ok"], result["message"]
             except (X.ExpandError, ValueError, KeyError) as e:
                 ok, message = False, str(e)

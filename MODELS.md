@@ -72,7 +72,7 @@ external model locations fail conservatively. Compatible shapes do not prove
 training family, effectiveness or a recommended step count. Follow the adapter's
 publisher guidance and upstream licences; AI Fill downloads no models.
 
-### FLUX.3 Klein: fourth expansion method (Crop & Expand only)
+### FLUX.3 Klein: fourth expansion method, and a Patch Fill method
 
 | File | ComfyUI folder | Upstream |
 |---|---|---|
@@ -98,6 +98,17 @@ reads the safetensors headers (model `txt_in` width = 8 encoder layers × hidden
 
 The LoRA was trained with the original covering 45–93 % of the canvas: very large expansions (the
 picture below about half the frame) are outside its training range.
+
+**Patch Fill with FLUX.3 Klein** uses the same model and encoder files, but no LoRA by default (the
+outpaint LoRA is trained on gray borders, not holes) and also needs `SetLatentNoiseMask` and
+`LoadImageMask` (core). FLUX.3 Klein is an edit model, not an inpainting model like FLUX.1 Fill: it has
+no mask input. So AI Fill combines three things on the context crop around the painted patch:
+masked sampling (only the patch, grown by 16 px, is generated; the rest of the latent is put back every
+step), the crop itself as the edit reference, and a box prompt in the format of ComfyUI's
+`Flux3LayoutPrompt` (`In <ref_image_0>, remove what is in <obj_1> …`, or `replace … with <your prompt>`,
+followed by the box in thousandths). The result is pasted back inside the painted patch with the
+`patch3_feathering` inward feather, as with FLUX.1 Fill. Its settings are `patch3_*` fields in Patch
+Fill's own settings file: 16 steps, about 1 MP, feather 16 px.
 
 The copied `__init__.py` is byte-identical to the existing local node at the time of copying:
 SHA-256 `f14e335bf4ffb87117f767392bb23adef07441c72678b426ca362fd362c161e8`.

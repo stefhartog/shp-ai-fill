@@ -7,7 +7,7 @@ Local Crop & Expand and Patch Fill for portrait photography, run through your ow
 - **Crop & Expand** — reframe a picture and generate the surroundings with FLUX.2 dev,
   FLUX.1 Fill, FLUX.2 Klein or FLUX.3 Klein. Klein has separate settings, a soft seam blend and
   optional compatible LoRA support; FLUX.3 Klein uses an outpaint LoRA, with INT8 or BF16 files.
-- **Patch Fill** — paint an area to replace with FLUX.1 Fill while retaining surrounding context.
+- **Patch Fill** — paint an area to replace with FLUX.1 Fill or FLUX.3 Klein while retaining surrounding context.
 
 <p align="center">
   <a href="docs/images/crop-and-expand.png"><img src="docs/images/crop-and-expand.png" alt="Crop &amp; Expand workspace" width="48%"></a>

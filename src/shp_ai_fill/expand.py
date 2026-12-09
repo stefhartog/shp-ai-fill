@@ -60,6 +60,7 @@ KLEIN_PROMPT = ("A photograph. The softly blurred areas at the edges are placeho
 FLUX3_PROMPT = ("Outpaint the image: replace the solid gray areas with a seamless continuation of the scene, keeping the "
                 "existing picture unchanged.")
 FLUX3_GRAY = (128, 128, 128)
+PATCH_METHODS = ("flux1_fill", "flux3_klein")
 
 # name -> (type, min, max, default). Strings have no range; they are checked against the server when a run starts.
 SETTINGS = {
@@ -83,6 +84,12 @@ SETTINGS = {
     "klein3_upscale": (str, 0, 0, "lanczos"), "klein3_seam_correction": (bool, 0, 1, True),
     "klein3_lora": (bool, 0, 1, True), "klein3_lora_name": (str, 0, 0, "flux-3-image-klein-outpaint.safetensors"),
     "klein3_lora_strength": (float, 0, 2, 1.5),
+    # Patch Fill with FLUX.3 Klein (Patch Fill keeps its own settings file; these are its FLUX.3 fields)
+    "patch3_steps": (int, 1, 50, 16), "patch3_megapixels": (float, 0.25, 2, 1.0), "patch3_feathering": (int, 0, 512, 16),
+    "patch3_unet": (str, 0, 0, "flux3-image-klein-int8-convrot.safetensors"),
+    "patch3_clip": (str, 0, 0, "qwen3vl_4b_int8_convrot.safetensors"),
+    "patch3_lora": (bool, 0, 1, False), "patch3_lora_name": (str, 0, 0, ""),
+    "patch3_lora_strength": (float, 0, 2, 1.0),
     "prompt": (str, 0, 0, ""),
 }
 DEFAULTS = {k: v[3] for k, v in SETTINGS.items()}
@@ -102,6 +109,10 @@ KLEIN_REQUIRED_NODES = ["LoadImage", "LoadImageMask", "ImageScaleToTotalPixels",
                         "CLIPLoader", "VAELoader", "CLIPTextEncode", "VAEEncode", "SetLatentNoiseMask", "ReferenceLatent",
                         "ConditioningZeroOut", "CFGGuider", "Flux2Scheduler", "KSamplerSelect", "RandomNoise",
                         "SamplerCustomAdvanced", "VAEDecode", "PreviewImage"]
+PATCH3_REQUIRED_NODES = ["LoadImage", "LoadImageMask", "ImageScaleToTotalPixels", "GetImageSize", "MaskToImage",
+                         "ImageScale", "ImageToMask", "UNETLoader", "CLIPLoader", "VAELoader", "CLIPTextEncode", "VAEEncode",
+                         "ReferenceLatent", "ConditioningZeroOut", "SetLatentNoiseMask", "KSampler", "VAEDecode",
+                         "PreviewImage"]
 FLUX3_REQUIRED_NODES = ["LoadImage", "ImageScaleToTotalPixels", "GetImageSize", "ImageScale", "UNETLoader", "CLIPLoader",
                         "VAELoader", "CLIPTextEncode", "VAEEncode", "ReferenceLatent", "ConditioningZeroOut",
                         "EmptyFlux2LatentImage", "KSampler", "VAEDecode", "PreviewImage"]
@@ -227,7 +238,7 @@ def fill_settings(path, values=None, reset=False, defaults=None):
             raise ExpandError(f"bad value for {k}") from e
         if kind in (int, float) and not lo <= v <= hi:
             raise ExpandError(f"{k} must be between {lo} and {hi}")
-        if kind is str and k not in ("prompt", "klein_lora_name", "klein3_lora_name") and not v.strip():
+        if kind is str and k not in ("prompt", "klein_lora_name", "klein3_lora_name", "patch3_lora_name") and not v.strip():
             raise ExpandError(f"{k} must not be empty")
         if k == "method" and v not in METHODS:
             raise ExpandError(f"unknown generation method: {v}")
@@ -487,6 +498,68 @@ def build_patch_graph(image_name, mask_name, prompt, seed, settings):
     return graph
 
 
+def patch3_prompt(prompt, box):
+    """FLUX.3 Klein edits the box it is told about: an instruction citing <obj_1>, then its layout table (the format of
+    ComfyUI's Flux3LayoutPrompt: [ymin, xmin, ymax, xmax] in thousandths of the image)."""
+    what = prompt.strip()
+    text = (f"In <ref_image_0>, replace what is in <obj_1> with {what}, " if what else
+            "In <ref_image_0>, remove what is in <obj_1> and fill it with a seamless, realistic continuation of the "
+            "surroundings, ")
+    text += "matching their lighting, colour, texture and grain. Keep everything else unchanged."
+    return f"{text} {json.dumps([{'id': 'obj_1', 'bbox': list(box), 'desc': 'the area to fill'}])}"
+
+
+def patch3_box(mask):
+    """The painted area's bounding box in the context region, as [ymin, xmin, ymax, xmax] thousandths."""
+    left, top, right, bottom = mask.getbbox()
+    w, h = mask.size
+    return (round(top * 1000 / h), round(left * 1000 / w), round(bottom * 1000 / h), round(right * 1000 / w))
+
+
+def patch3_noise(mask):
+    """The area FLUX.3 regenerates: the painted mask grown by 16 px and softened, so the paste-back (which feathers
+    inward from the painted edge) always lands on generated pixels."""
+    grown = cv2.dilate((np.asarray(mask) > 0).astype(np.uint8) * 255, np.ones((33, 33), np.uint8))
+    return Image.fromarray(grown).filter(ImageFilter.GaussianBlur(4))
+
+
+def build_patch3_graph(image_name, mask_name, prompt, box, seed, s):
+    """FLUX.3 Klein Patch Fill: masked sampling of the context region (only the grown patch is generated, the rest is
+    pasted back into the latent every step), the region itself as the edit reference and a box prompt."""
+    g = {
+        "1": {"class_type": "LoadImage", "inputs": {"image": image_name}},
+        "30": {"class_type": "LoadImageMask", "inputs": {"image": mask_name, "channel": "red"}},
+        "3": {"class_type": "ImageScaleToTotalPixels", "inputs": {"image": ["1", 0], "upscale_method": "lanczos",
+                                                                  "megapixels": float(s["patch3_megapixels"]),
+                                                                  "resolution_steps": 32}},
+        "4": {"class_type": "GetImageSize", "inputs": {"image": ["3", 0]}},
+    }
+    noise = _scaled_mask(g, "34", ["30", 0], "4")
+    g.update({
+        "5": {"class_type": "UNETLoader", "inputs": {"unet_name": s["patch3_unet"], "weight_dtype": "default"}},
+        "6": {"class_type": "CLIPLoader", "inputs": {"clip_name": s["patch3_clip"], "type": "flux3", "device": "default"}},
+        "7": {"class_type": "VAELoader", "inputs": {"vae_name": VAE_NAME}},
+        "8": {"class_type": "CLIPTextEncode", "inputs": {"text": patch3_prompt(prompt, box), "clip": ["6", 0]}},
+        "9": {"class_type": "VAEEncode", "inputs": {"pixels": ["3", 0], "vae": ["7", 0]}},
+        "10": {"class_type": "ReferenceLatent", "inputs": {"conditioning": ["8", 0], "latent": ["9", 0]}},
+        "11": {"class_type": "ConditioningZeroOut", "inputs": {"conditioning": ["10", 0]}},
+        "39": {"class_type": "SetLatentNoiseMask", "inputs": {"samples": ["9", 0], "mask": noise}},
+        "16": {"class_type": "KSampler", "inputs": {
+            "model": ["5", 0], "seed": int(seed), "steps": int(s["patch3_steps"]), "cfg": 1.0, "sampler_name": "euler",
+            "scheduler": "simple", "positive": ["10", 0], "negative": ["11", 0], "latent_image": ["39", 0], "denoise": 1.0}},
+        "18": {"class_type": "VAEDecode", "inputs": {"samples": ["16", 0], "vae": ["7", 0]}},
+        "24": {"class_type": "GetImageSize", "inputs": {"image": ["1", 0]}},
+        "25": {"class_type": "ImageScale", "inputs": {"image": ["18", 0], "upscale_method": "lanczos", "width": ["24", 0],
+                                                      "height": ["24", 1], "crop": "disabled"}},
+        "out": {"class_type": "PreviewImage", "inputs": {"images": ["25", 0]}},
+    })
+    if s.get("patch3_lora"):
+        g["47"] = {"class_type": "LoraLoaderModelOnly", "inputs": {
+            "model": ["5", 0], "lora_name": s["patch3_lora_name"], "strength_model": s["patch3_lora_strength"]}}
+        g["16"]["inputs"]["model"] = ["47", 0]
+    return g
+
+
 def patch_mask(data, size):
     """Validate a browser PNG mask in source pixels before starting any job."""
     if not isinstance(data, str) or not data.startswith("data:image/png;base64,") or len(data) > 32 * 1024 * 1024:
@@ -540,15 +613,18 @@ def patch_variations(picture, mask, prompt, job, seed=-1, settings=None, variati
     n = int(variations)
     if not 1 <= n <= MAX_VARIATIONS:
         raise ExpandError(f"variations must be between 1 and {MAX_VARIATIONS}")
-    settings = {**DEFAULTS, **(settings or {}), "method": "flux1_fill"}
-    alpha = patch_alpha(mask, settings["fill_feathering"])
+    settings = {**DEFAULTS, **(settings or {})}
+    if settings["method"] not in PATCH_METHODS:
+        settings["method"] = "flux1_fill"
+    flux3 = settings["method"] == "flux3_klein"
+    alpha = patch_alpha(mask, settings["patch3_feathering" if flux3 else "fill_feathering"])
     if not alpha.getextrema()[1]:
         raise ExpandError("patch is too faint for this feathering; paint a larger patch or reduce feather px")
     bounds = patch_bounds(mask, settings.get("patch_context", 100))
     region, region_mask, region_alpha = picture.crop(bounds), mask.crop(bounds), alpha.crop(bounds)
     if job.cancel:
         raise Cancelled()
-    readiness = status(settings, url)
+    readiness = status(settings, url, mode="patch")
     if not readiness["ok"]:
         raise ExpandError(readiness["message"])
     comfy = Comfy(url)
@@ -556,14 +632,17 @@ def patch_variations(picture, mask, prompt, job, seed=-1, settings=None, variati
     job.progress(0, f"Sending {region.width} x {region.height} context and patch mask to ComfyUI")
     identifier = uuid.uuid4().hex
     image_name = comfy.upload(_png(region), f"shppatch_{identifier}.png")
-    mask_name = comfy.upload(_png(region_mask), f"shppatch_mask_{identifier}.png")
+    mask_name = comfy.upload(_png(patch3_noise(region_mask).convert("RGB") if flux3 else region_mask),
+                             f"shppatch_mask_{identifier}.png")
+    box = patch3_box(region_mask) if flux3 else None
     base = int(seed) if int(seed) >= 0 else random.randrange(2 ** 31 - MAX_VARIATIONS)
     results = []
     for index in range(n):
         if job.cancel:
             raise Cancelled()
         job.index = index
-        graph = build_patch_graph(image_name, mask_name, prompt, base + index, settings)
+        graph = (build_patch3_graph(image_name, mask_name, prompt, box, base + index, settings) if flux3
+                 else build_patch_graph(image_name, mask_name, prompt, base + index, settings))
         client = uuid.uuid4().hex
         prompt_id = comfy.queue(graph, client)
         outputs = comfy.wait(prompt_id, client, graph, job)
@@ -813,7 +892,7 @@ OBJECT_INFO_TIMEOUT = 20  # status checks hold the server lock: do not let a sta
 HISTORY_TIMEOUT = 10      # between polls the run checks for Cancel
 
 
-def status(settings, url=None, info=None):
+def status(settings, url=None, info=None, mode="expand"):
     """What the page needs to know: is ComfyUI up with everything the graph uses. {ok, reachable, message, unets, upscalers}.
     `info` is an /object_info answer already fetched (the setup check asks once for every method)."""
     if info is None:
@@ -839,7 +918,7 @@ def status(settings, url=None, info=None):
     if method == "flux2_klein":
         return _klein_status(settings, info, options)
     if method == "flux3_klein":
-        return _flux3_status(settings, info, options)
+        return _flux3_status(settings, info, options, "patch3_" if mode == "patch" else "klein3_")
     unets = options("UNETLoader" if fill else "UnetLoaderGGUF", "unet_name")
     upscalers = options("UpscaleModelLoader", "model_name")
     required = list(FILL_REQUIRED_NODES if fill else REQUIRED_NODES)
@@ -946,13 +1025,13 @@ def _klein_status(settings, info, options):
 FLUX3_TEXT_LAYERS = 8  # ComfyUI's FLUX.3 encoder stacks 8 hidden layers of Qwen3-VL into the model's text input
 
 
-def flux3_encoder_problem(settings):
+def flux3_encoder_problem(settings, prefix="klein3_"):
     """Why the selected text encoder cannot feed the selected FLUX.3 model, read from the safetensors headers only
     (no tensor data, no GPU). None when they fit, or when the files are not in the local ComfyUI models folder."""
     root = comfy_home() / "models"
     try:
-        model = _weight_header([root / "diffusion_models", root / "unet"], settings["klein3_unet"])
-        encoder = _weight_header([root / "text_encoders", root / "clip"], settings["klein3_clip"])
+        model = _weight_header([root / "diffusion_models", root / "unet"], settings[prefix + "unet"])
+        encoder = _weight_header([root / "text_encoders", root / "clip"], settings[prefix + "clip"])
     except (OSError, ValueError, struct.error):
         return None
     try:
@@ -960,33 +1039,35 @@ def flux3_encoder_problem(settings):
         hidden = next(v["shape"][1] for k, v in encoder.items()
                       if k.endswith("embed_tokens.weight") and "visual" not in k)
     except (KeyError, IndexError, TypeError, StopIteration):
-        return (f"text encoder '{settings['klein3_clip']}' or model '{settings['klein3_unet']}' is not a FLUX.3 Klein "
+        return (f"text encoder '{settings[prefix + 'clip']}' or model '{settings[prefix + 'unet']}' is not a FLUX.3 Klein "
                 "file AI Fill recognises")
     if hidden * FLUX3_TEXT_LAYERS != wanted:
-        return (f"text encoder '{settings['klein3_clip']}' does not fit the FLUX.3 Klein model (hidden size {hidden}, "
+        return (f"text encoder '{settings[prefix + 'clip']}' does not fit the FLUX.3 Klein model (hidden size {hidden}, "
                 f"the model needs {wanted // FLUX3_TEXT_LAYERS}); choose the Qwen3-VL 4B encoder")
     return None
 
 
-def _flux3_status(settings, info, options):
+def _flux3_status(settings, info, options, prefix="klein3_"):
+    """Crop & Expand (klein3_*) or Patch Fill (patch3_*, no upscaler) with FLUX.3 Klein."""
+    upscale = settings.get(prefix + "upscale", "lanczos")
     unets, upscalers = options("UNETLoader", "unet_name"), options("UpscaleModelLoader", "model_name")
     clips, loras = options("CLIPLoader", "clip_name"), options("LoraLoaderModelOnly", "lora_name")
-    required = list(FLUX3_REQUIRED_NODES)
-    if settings["klein3_upscale"] != "lanczos":
+    required = list(PATCH3_REQUIRED_NODES if prefix == "patch3_" else FLUX3_REQUIRED_NODES)
+    if upscale != "lanczos":
         required += ["UpscaleModelLoader", "ImageUpscaleWithModel"]
-    if settings.get("klein3_lora"):
+    if settings.get(prefix + "lora"):
         required.append("LoraLoaderModelOnly")
     missing = [n for n in required if n not in info]
     problems = ["ComfyUI lacks the nodes: " + ", ".join(missing)] if missing else []
-    wanted = [("FLUX.3 Klein model", unets, settings["klein3_unet"]),
-              ("text encoder", clips, settings["klein3_clip"]),
+    wanted = [("FLUX.3 Klein model", unets, settings[prefix + "unet"]),
+              ("text encoder", clips, settings[prefix + "clip"]),
               ("VAE", options("VAELoader", "vae_name"), VAE_NAME)]
-    if settings["klein3_upscale"] != "lanczos":
-        wanted.append(("upscale model", upscalers, settings["klein3_upscale"]))
+    if upscale != "lanczos":
+        wanted.append(("upscale model", upscalers, upscale))
     problems += [f"{label} '{want}' is not installed" for label, have, want in wanted if want not in have]
-    if settings.get("klein3_lora") and settings["klein3_lora_name"] not in loras:
-        problems.append("Select the installed FLUX.3 Klein outpaint LoRA, or turn the LoRA off")
-    if not problems and (fit := flux3_encoder_problem(settings)):
+    if settings.get(prefix + "lora") and settings[prefix + "lora_name"] not in loras:
+        problems.append("Select an installed FLUX.3 Klein LoRA, or turn the LoRA off")
+    if not problems and (fit := flux3_encoder_problem(settings, prefix)):
         problems.append(fit)
     if "CLIPLoader" in info and "flux3" not in options("CLIPLoader", "type"):
         problems.append("ComfyUI CLIPLoader lacks type 'flux3'; update ComfyUI")
