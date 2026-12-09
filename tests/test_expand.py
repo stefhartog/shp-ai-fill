@@ -527,6 +527,8 @@ def test_server(tmp):
         layer.putalpha(Image.fromarray(alpha))
         return {"canvas": canvas.convert("RGB"), "layer": layer, "margins": margins}
 
+    # Put the server's paths back afterwards: later tests would otherwise write into (and so recreate) this temp folder.
+    saved = S.DATA, S.SETTINGS_FILE, S.PRESETS_FILE, S.COMFY_DIR
     S.DATA, S.SETTINGS_FILE, S.PRESETS_FILE = tmp, tmp / "settings.json", tmp / "presets.json"
     srv = ThreadingHTTPServer(("127.0.0.1", 0), S.Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -629,6 +631,7 @@ def test_server(tmp):
     finally:
         srv.shutdown()
         S.BRIDGE["b"] = None
+        S.DATA, S.SETTINGS_FILE, S.PRESETS_FILE, S.COMFY_DIR = saved
 
 
 def test_bridge_send_expand():
