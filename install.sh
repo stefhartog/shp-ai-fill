@@ -5,7 +5,7 @@
 #
 # With options (a specific release, your ComfyUI folder and its seam node, no launch at the end):
 #
-#   curl -LsSf https://github.com/stefhartog/shp-ai-fill/releases/latest/download/install.sh | sh -s -- --version v0.5.0 --comfy-dir ~/ComfyUI --install-node --no-launch
+#   curl -LsSf https://github.com/stefhartog/shp-ai-fill/releases/latest/download/install.sh | sh -s -- --version v0.5.1 --comfy-dir ~/ComfyUI --install-node --no-launch
 #
 # Run it again to update to the newest release. It:
 #   1. installs uv for the current user if it is missing;
