@@ -18,7 +18,8 @@ class OwnerControl:
     # Routes that only read. They count as neither work in progress nor a change, so a status poll (the page
     # reloads its status when the window regains focus, e.g. after the tray's confirm dialog) cannot make a
     # tray Quit/Restart see the module as busy or changed.
-    READ_ONLY = {"/api/job", "/api/status", "/api/pc/status", "/api/presets", "/api/setup", "/api/health"}
+    READ_ONLY = {"/api/job", "/api/status", "/api/pc/status", "/api/presets", "/api/setup", "/api/health",
+                 "/api/segment/status"}
 
     def __init__(self, token, *, busy, loaded, ui_clients=lambda: 0):
         self.token, self.busy, self.loaded, self.ui_clients = token, busy, loaded, ui_clients

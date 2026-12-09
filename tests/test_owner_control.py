@@ -11,7 +11,8 @@ class OwnerControlTests(unittest.TestCase):
     def test_status_poll_in_flight_is_not_busy_or_a_change(self):
         control = self.control()
         before = control.snapshot()
-        for path in ("/api/status", "/api/job", "/api/pc/status", "/api/presets", "/api/setup", "/api/health"):
+        for path in ("/api/status", "/api/job", "/api/pc/status", "/api/presets", "/api/setup", "/api/health",
+                     "/api/segment/status"):  # the Select tab reloads this when the window regains focus
             with control.work(path):
                 state = control.snapshot()
                 self.assertFalse(state["busy"], path)

@@ -15,9 +15,12 @@ from shp_ai_fill import launcher as L
 from shp_ai_fill import server as C
 from shp_ai_fill.supervisor import ShellServer
 
-if sys.platform == "win32":  # pythonw: the venv python.exe redirector's child would open a console window
+if sys.platform == "win32":
+    # The base interpreter's pythonw, not the venv's: the venv pythonw is a launcher that starts the real interpreter
+    # suspended and then resumes it, so stopping it right after the start (as these tests do) could leave that
+    # interpreter suspended for good. pythonw, because a python.exe child would open a console window.
     from shp_ai_fill.shared.windows_process import background_python
-    SLEEPER = [background_python(), "-c", "import time; time.sleep(60)"]
+    SLEEPER = [background_python(getattr(sys, "_base_executable", sys.executable)), "-c", "import time; time.sleep(60)"]
 else:
     SLEEPER = [sys.executable, "-c", "import time; time.sleep(60)"]
 
