@@ -64,6 +64,22 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(len(b.client.documents), 1)
         self.assertEqual(list(b.exchange.iterdir()), [])
 
+    def test_selection_is_loaded_from_a_scratch_mask_document(self):
+        b = self.bridge()
+        mask = np.zeros((48, 64), np.uint8)
+        mask[10:20, 5:30] = 255
+        result = b.send_selection(mask, b.client.documents[0])
+        self.assertEqual(result, {"document": "portrait:one.png", "width": 64, "height": 48})
+        np.testing.assert_array_equal(b.client.files[0], mask)  # opened as a one-channel mask
+        load = [c for c in b.client.calls if c[0] == "select.loadSelection"]
+        self.assertEqual(load, [("select.loadSelection", {"channel": "composite", "document": 2})])
+        order = [c[0] for c in b.client.calls if c[0] in ("document.activate", "select.loadSelection", "file.close")]
+        self.assertEqual(order[:3], ["document.activate", "select.loadSelection", "file.close"])
+        self.assertEqual((b.client.active, len(b.client.documents)), (1, 1))
+        self.assertEqual(list(b.exchange.iterdir()), [])
+        with self.assertRaisesRegex(ControlError, "get the picture again"):
+            b.send_selection(np.zeros((40, 64), np.uint8), b.client.documents[0])
+
 
 if __name__ == "__main__":
     unittest.main()

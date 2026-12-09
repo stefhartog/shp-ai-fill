@@ -38,7 +38,9 @@ class SetupCheckTests(unittest.TestCase):
         self.assertTrue(result["comfy"]["reachable"])
         self.assertTrue(result["node"])
         methods = {(m["mode"], m["method"]): m for m in result["methods"]}
-        self.assertEqual(list(methods), [(mode, method) for mode, method, _ in C.SETUP_METHODS])
+        self.assertEqual(list(methods), [(mode, method) for mode, method, _ in C.SETUP_METHODS] + [("select", "sam3")])
+        self.assertFalse(methods[("select", "sam3")]["ok"])  # the stub has no SAM nodes
+        self.assertIn("SAM3_Detect", methods[("select", "sam3")]["message"])
         self.assertTrue(methods[("expand", "flux2")]["ok"], methods[("expand", "flux2")]["message"])
         self.assertTrue(methods[("patch", "flux1_fill")]["ok"], methods[("patch", "flux1_fill")]["message"])
         self.assertFalse(methods[("expand", "flux2_klein")]["ok"])  # the stub lacks the Klein nodes

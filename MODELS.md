@@ -119,6 +119,18 @@ not a claim of an independently original algorithm. The source carried no separa
 file, and this copy introduces no invented license grant. Review rights before redistribution.
 Only source was copied, not Python caches, weights or the ComfyUI environment.
 
+### SAM 3.1: the Select tab
+
+Select uses only core ComfyUI nodes (`CheckpointLoaderSimple`, `CLIPTextEncode`, `SAM3_Detect`,
+`MaskToImage`; update ComfyUI if `SAM3_Detect` is missing) and one model in `models/checkpoints`:
+`sam3.1_multiplex_fp16.safetensors` from [Comfy-Org/sam3.1](https://huggingface.co/Comfy-Org/sam3.1)
+(SAM License; override the name with `AIFILL_SAM_MODEL`, or choose another SAM 3 checkpoint in the tab).
+Commas separate prompts (`tattoo, text`). ComfyUI keeps only one detection per prompt unless the prompt
+says `name:N`, so AI Fill adds `:50` to every part without a count; `face:1` keeps one face. The mask
+comes back at full resolution; grow px widens it, and feather px softens only the selection sent to the
+editor or saved. SAM 3.1 in ComfyUI is a little rougher than Portrait Tools' SAM 3 (`transformers`) and
+can miss fine line work, so correct the selection with Paint and Erase.
+
 ### FLUX.2 models (existing method)
 
 Place the following files under the ComfyUI model directories, or equivalent locations

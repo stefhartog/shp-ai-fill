@@ -376,6 +376,34 @@ class ServerTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "choose Photoshop"):
                 C.api_send_result({})
 
+    def test_send_selection_hands_the_mask_to_the_panel_and_renews_the_marker(self):
+        import base64
+        import io
+        import numpy as np
+        from PIL import Image
+        self.broker.hello("test-session", PROTOCOL, [PSB.CAPTURE, PSB.SEND, PSB.SELECTION])
+        self.get(Image.new("RGB", (40, 30)))
+        mask = np.zeros((30, 40), np.uint8)
+        mask[5:15, 10:30] = 255
+        buffer = io.BytesIO()
+        Image.fromarray(mask, "L").save(buffer, "PNG")
+        request = {"seq": C.STATE["seq"], "mask": "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode()}
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(C.api_selection_send, request)
+            job = poll(self, self.broker)
+            self.assertEqual(job["kind"], "selection")
+            self.assertEqual((job["params"]["width"], job["params"]["height"], job["params"]["bytes"]), (40, 30, 1200))
+            self.assertEqual(job["params"]["doc"]["marker"], "[7]")
+            data = b"".join(self.broker.download(job["request"], "mask", offset, 400) for offset in range(0, 1200, 400))
+            self.assertEqual(data, mask.tobytes())
+            self.broker.reply(job["request"], {"result": {"document": "Portrait 1.psd", "sent": True, "marker": "[8]"}})
+            self.assertEqual(future.result(), {"sent": True, "document": "Portrait 1.psd", "width": 40, "height": 30})
+        self.assertEqual(C.STATE["doc"]["marker"], "[8]")  # a later Send Result of this Get still fits
+        self.broker.capabilities = frozenset([PSB.CAPTURE, PSB.SEND])
+        with patch.object(self.broker, "execute", side_effect=AssertionError("no command expected")):
+            with self.assertRaisesRegex(ControlError, "Connector 0.4.0"):
+                C.api_selection_send(request)
+
     def test_panel_without_get_image_is_asked_to_update(self):
         with patch.object(self.broker, "execute", side_effect=AssertionError("no command expected")):
             with self.assertRaisesRegex(ControlError, "updated connector"):

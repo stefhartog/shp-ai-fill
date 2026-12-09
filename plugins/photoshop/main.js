@@ -1,8 +1,8 @@
 "use strict";
 /* AI Fill Connector: pairs with the local AI Fill server and runs its jobs in Photoshop.
    Copied from shp-portrait-tools' Skin Tools Connector (connection, pairing, polling and the no-replay guard);
-   the Skin Tools capture/apply jobs are replaced by AI Fill's own: "status", "capture" (Get Image) and
-   "expand" (Send Result). */
+   the Skin Tools capture/apply jobs are replaced by AI Fill's own: "status", "capture" (Get Image),
+   "expand" (Send Result) and "selection" (Select > Send Selection). */
 const ps = require("photoshop"), uxp = require("uxp");
 const P = require("./protocol.js");
 const BASE = "http://localhost:18768/api/photoshop/";
@@ -251,6 +251,52 @@ async function expand(job) {
     return result;
 }
 
+/* Send Selection: the mask (8-bit, one byte per pixel, the document's size) becomes the document's selection, in one
+   history step. Changing the selection changes the history, so the Get Image is renewed: the new marker is returned
+   and kept, and a later Send Result of the same picture still works. */
+async function selection(job) {
+    const params = job.params || {};
+    const source = params.doc || {}, width = params.width, height = params.height;
+    P.dimensions(width, height);
+    P.check(width === source.width && height === source.height, "The selection does not fit the document of this Get Image.");
+    P.check(params.bytes === width * height, "Invalid selection size.");
+    await ps.core.executeAsModal(async context => {
+        P.check(!context.isCancelled, "AI Fill Send Selection cancelled.");
+        target(source);
+    }, {commandName: "Check AI Fill Send Selection", timeOut: 1});
+    const mask = new Uint8Array(width * height), step = P.rows(width, 1, 8) * width;
+    for (let offset = 0; offset < mask.length; offset += step) {
+        P.check(connected, "Connection to AI Fill lost; nothing was selected.");
+        const length = Math.min(step, mask.length - offset);
+        const bytes = await request(`chunk?request=${job.request}&name=mask&offset=${offset}&length=${length}`);
+        P.check(bytes.byteLength === length, "The selection arrived incomplete; nothing was selected.");
+        mask.set(new Uint8Array(bytes), offset);
+        status(`Receiving the selection ${Math.round((offset + length) / mask.length * 100)}%`);
+    }
+    return await ps.core.executeAsModal(async context => {
+        P.check(!context.isCancelled, "AI Fill Send Selection cancelled.");
+        const doc = target(source);
+        ps.app.activeDocument = doc;
+        const history = await context.hostControl.suspendHistory({documentID: doc.id, name: "AI Fill Selection"});
+        let committed = false;
+        try {
+            const image = await ps.imaging.createImageDataFromBuffer(mask, {width, height, components: 1,
+                chunky: true, colorSpace: "Grayscale", colorProfile: "Gray Gamma 2.2"});
+            try { await ps.imaging.putSelection({documentID: doc.id, imageData: image}); }
+            finally { image.dispose(); }
+            await context.hostControl.resumeHistory(history, true);
+            committed = true;
+        } finally {
+            if (!committed) {
+                try { await context.hostControl.resumeHistory(history, false); } catch (error) { console.error(error); }
+            }
+        }
+        const renewed = marker(doc);
+        captures.get(source.capture).marker = renewed;
+        return {document: doc.name, sent: true, marker: renewed};
+    }, {commandName: "AI Fill Send Selection", timeOut: 1});
+}
+
 async function perform(job) {
     P.check(job.protocol === P.VERSION && job.session === session && P.identifier.test(job.request),
         "Invalid command identity.");
@@ -267,6 +313,7 @@ async function perform(job) {
             value = {result: {doc}};
         } else if (job.kind === "capture") value = {result: await capture(job)};
         else if (job.kind === "expand") value = {result: await expand(job)};
+        else if (job.kind === "selection") value = {result: await selection(job)};
         else throw new Error("This AI Fill Connector does not support that command; update the connector.");
     } catch (error) {
         console.error(error);
@@ -391,7 +438,7 @@ async function connect(automatic = false) {
             status("Not paired with AI Fill yet. In AI Fill choose the Photoshop connection, create a pairing code and enter it here.");
             return;
         }
-        await request("hello", {session, protocol: P.VERSION, capabilities: ["capture-srgb8-v1", "expand-rgba8-v1"]});
+        await request("hello", {session, protocol: P.VERSION, capabilities: ["capture-srgb8-v1", "expand-rgba8-v1", "selection-gray8-v1"]});
         if (panelUnloaded || !autoConnectEnabled) return;
         connected = true;
         retryDelay = 1000;

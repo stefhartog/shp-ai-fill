@@ -11,6 +11,7 @@ Send Result changes its canvas and adds the layer as one history step (photoshop
 --dir folders in a plain browser); Send Result saves a numbered PNG beside it.
 """
 import argparse
+import base64
 import datetime
 import io
 import json
@@ -35,6 +36,7 @@ from . import comfy_process
 from . import expand as X
 from . import photocraft_bridge as PCB
 from . import photoshop_bridge as PSB
+from . import segment as SAM
 
 HTML = Path(__file__).resolve().parent / "ui" / "index.html"
 DATA = data_folder()
@@ -48,7 +50,9 @@ LOCK = threading.Lock()
 DIRS = []
 BRIDGE = {"b": None}
 PHOTOSHOP = {"broker": None, "bridge": None}
-STATE = {"img": None, "name": None, "doc": None, "job": X.Job(), "thread": None, "seq": 0, "imgs": {}}
+STATE = {"img": None, "name": None, "doc": None, "job": X.Job(), "thread": None, "seq": 0, "imgs": {},
+         "segment": X.Job(), "upload": {}}
+SEGMENT_LOCK = threading.Lock()  # one Select detection at a time; it runs outside LOCK so the page stays responsive
 PATCH_KEYS = ({key for key in X.DEFAULTS if key.startswith(("fill_", "patch3_"))} - {"fill_clip_device"}) | {
     "prompt", "patch_context"}
 PATCH_DEFAULTS = {**X.DEFAULTS, **X.PATCH_DEFAULTS, "method": "flux1_fill"}
@@ -308,10 +312,12 @@ def api_job(req):
 
 
 def api_cancel(req):
-    job = STATE["job"]
-    with job.lock:
-        job.cancel = True
-        job.text = "Cancelling..."
+    for job in (STATE["job"], STATE.get("segment")):
+        if job is None:
+            continue
+        with job.lock:
+            job.cancel = True
+            job.text = "Cancelling..."
     return {}
 
 
@@ -337,6 +343,69 @@ def api_send(req):
     if res.get("mode") == "patch":
         return {"sent": True, **bridge().send_patch(np.asarray(res["layer"], np.uint8), STATE["doc"])}
     return {"sent": True, **bridge().send_expand(np.asarray(res["layer"], np.uint8), STATE["doc"], res["margins"])}
+
+
+def api_segment_status(req):
+    """Can Select run: SAM nodes and model in ComfyUI, and the SAM checkpoints to choose from."""
+    return {**SAM.status(req.get("model") or None), "model": SAM.MODEL, "defaults": SAM.DEFAULTS,
+            "max_detections": SAM.MAX_DETECTIONS}
+
+
+def api_segment(req):
+    """Detect `prompt` in the loaded picture with SAM; answers the mask as a PNG (red, alpha = selected)."""
+    img, seq = STATE["img"], STATE["seq"]
+    if img is None:
+        raise ValueError("load a picture first")
+    if req.get("seq") != seq:
+        raise ValueError("the loaded image changed; select again")
+    if not SEGMENT_LOCK.acquire(blocking=False):
+        raise ValueError("a selection is already being made")
+    try:
+        job = STATE["segment"] = X.Job()
+        upload = STATE.setdefault("upload", {})
+        if upload.get("seq") != seq:
+            upload.clear()
+            upload["seq"] = seq
+        mask = SAM.detect(img, str(req.get("prompt", "")), req.get("model") or None,
+                          {key: req[key] for key in SAM.SETTINGS if key in req}, job=job, upload=upload)
+    finally:
+        SEGMENT_LOCK.release()
+    if STATE["seq"] != seq:
+        raise ValueError("the loaded image changed; select again")
+    rgba = Image.merge("RGBA", (Image.new("L", mask.size, 255), Image.new("L", mask.size, 60),
+                                Image.new("L", mask.size, 90), mask))
+    buffer = io.BytesIO()
+    rgba.save(buffer, "PNG", compress_level=6)
+    return {"mask": "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode("ascii"),
+            "selected": int(np.count_nonzero(np.asarray(mask))), "seq": seq}
+
+
+def api_selection_send(req):
+    """Use the Select mask outside AI Fill: as the selection of the source document in PhotoCraft or Photoshop, or,
+    for a local picture, as a PNG mask beside it."""
+    if running():
+        raise ValueError("wait for the running generation to finish or cancel it")
+    if STATE["img"] is None or req.get("seq") != STATE["seq"]:
+        raise ValueError("the loaded image changed; select again")
+    mask = SAM.feather(X.patch_mask(req.get("mask"), STATE["img"].size), int(req.get("feather", 0)))
+    values = np.ascontiguousarray(np.asarray(mask, np.uint8))
+    kind = STATE.get("source_kind")
+    if kind in ("photocraft", "photoshop"):
+        if kind == "photoshop" and connection() != "photoshop":
+            raise ValueError("this picture came from Photoshop; choose Photoshop as the connection")
+        if kind == "photoshop" and not photoshop_broker().connected():
+            raise ValueError("Photoshop is disconnected; open the AI Fill Connector panel to send the selection")
+        if kind == "photocraft" and connection() == "standalone":
+            raise ValueError("this picture came from PhotoCraft; choose PhotoCraft as the connection")
+        if STATE["doc"] is None:
+            raise ValueError("get the picture from the editor again")
+        return {"sent": True, **bridge().send_selection(values, STATE["doc"])}
+    if kind != "local" or not STATE.get("path"):
+        raise ValueError("Get Image again to establish the output destination")
+    buffer = io.BytesIO()
+    Image.fromarray(values, "L").save(buffer, "PNG")
+    return {"saved": True, "path": write_local_result(STATE["path"], "shpmask", buffer.getvalue(),
+                                                      STATE["source_directory"])}
 
 
 def api_pc_status(req):
@@ -521,6 +590,12 @@ def api_setup(req):
             except (X.ExpandError, ValueError, KeyError) as e:
                 ok, message = False, str(e)
         methods.append({"mode": mode, "method": method, "label": label, "ok": ok, "message": message})
+    if info is None:
+        ok, message = False, "ComfyUI is not responding" if busy else "ComfyUI is not reachable"
+    else:
+        result = SAM.status(info=info)
+        ok, message = result["ok"], result["message"]
+    methods.append({"mode": "select", "method": "sam3", "label": "Select: SAM 3.1", "ok": ok, "message": message})
     u = urllib.parse.urlparse(X.COMFY_URL)
     local = u.hostname in ("127.0.0.1", "localhost")
     return {"comfy": {"url": X.COMFY_URL, "reachable": info is not None, "busy": busy, "message": error,
@@ -627,8 +702,10 @@ def api_preset_delete(req):
 ROUTES = {"/api/connection": api_connection, "/api/comfy/start": api_comfy_start, "/api/comfy/free": api_comfy_free, "/api/presets": api_presets, "/api/presets/save": api_preset_save, "/api/presets/load": api_preset_load, "/api/presets/delete": api_preset_delete, "/api/select": api_select, "/api/settings": api_settings, "/api/status": api_status, "/api/setup": api_setup, "/api/load": api_load, "/api/fetch": api_fetch, "/api/run": api_run, "/api/job": api_job,
           "/api/cancel": api_cancel, "/api/send": api_send, "/api/save": api_save,
           "/api/pc/status": api_pc_status, "/api/send-result": api_send_result,
-          "/api/connection/pair": api_photoshop_pair, "/api/connection/revoke": api_photoshop_revoke}
-NO_LOCK = {"/api/job", "/api/cancel"}  # must answer while a run is going
+          "/api/connection/pair": api_photoshop_pair, "/api/connection/revoke": api_photoshop_revoke,
+          "/api/segment": api_segment, "/api/segment/status": api_segment_status,
+          "/api/selection/send": api_selection_send}
+NO_LOCK = {"/api/job", "/api/cancel", "/api/segment"}  # must answer while a run is going; Select has SEGMENT_LOCK
 
 
 class Handler(BrowserHandler, BaseHTTPRequestHandler):
@@ -678,7 +755,7 @@ class Handler(BrowserHandler, BaseHTTPRequestHandler):
 
     def do_api_POST(self):
         try:
-            if (self.path in ("/api/send-result", "/api/comfy/free") or self.path.startswith("/api/connection")) and (
+            if (self.path in ("/api/send-result", "/api/comfy/free", "/api/selection/send") or self.path.startswith("/api/connection")) and (
                     self.headers.get("Origin") != f"http://127.0.0.1:{self.server.server_port}"
                     or self.headers.get("Content-Type", "").split(";")[0] != "application/json"):
                 return self.send(403, b'{"error":"Same-origin JSON requests required"}', "application/json")

@@ -63,6 +63,35 @@ class Bridge(BaseBridge):
             except OSError:
                 pass
 
+    def send_selection(self, mask, doc):
+        """Make `mask` (L, 0..255, the document's size) the selection of the document: it is opened as a scratch
+        document and loaded from its composite channel, as Portrait Tools attaches its masks."""
+        h, w = mask.shape[:2]
+        d = self._find(doc["index"], doc["name"])
+        if (d.get("width"), d.get("height")) not in ((w, h), (None, None)):
+            raise ControlError(f"the document is {d.get('width')}x{d.get('height')} but the selection is {w}x{h}: "
+                               "get the picture again")
+        rel = self._file("selection")
+        Image.fromarray(np.ascontiguousarray(mask, np.uint8), "L").save(self.exchange / rel, compress_level=1)
+        scratch = None
+        try:
+            scratch = self._open(rel)
+            target = self._find(doc["index"], doc["name"])
+            self._activate(target["index"])
+            self.client.run("select.loadSelection", channel="composite", document=scratch)
+            return {"document": target.get("name"), "width": w, "height": h}
+        finally:
+            if scratch is not None:
+                self._close(scratch)
+            try:
+                self._activate(self._find(doc["index"], doc["name"])["index"])
+            except ControlError:
+                pass
+            try:
+                (self.exchange / rel).unlink()
+            except OSError:
+                pass
+
     def _one_step(self, before, name):
         """Best-effort history grouping; generated pixels remain correct on older PhotoCraft versions."""
         try:

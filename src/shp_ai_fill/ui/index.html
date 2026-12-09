@@ -73,7 +73,10 @@
   #xSetupList li > small { grid-column:2; color:var(--dim); overflow-wrap:anywhere; }
   .setup-actions { display:flex; gap:4px; margin-bottom:12px; } .setup-actions button { flex:1; }
   .ratios { display:grid; grid-template-columns:repeat(6, 1fr); gap:4px; margin:6px 0; }
-  #xRatios[hidden], #xPatchControls[hidden] { display:none; }
+  #xRatios[hidden], #xPatchControls[hidden], #xSelectControls[hidden], #xSelectOutput[hidden], #xContextRow[hidden] { display:none; }
+  #xGenerate[hidden], #xVariationNote[hidden], #presetBar[hidden], aside > details.crop-section[hidden] { display:none !important; }
+  #xSelPrompt { flex:1; min-width:0; background:var(--input); color:var(--text); border:1px solid var(--line); border-radius:4px; padding:4px 6px; font:inherit; }
+  #xSelectOutput { margin:12px 0 6px; } #xSelectOutput .hint { margin:4px 0; }
   .ratios button, .seg button { padding:5px 2px; font-size:12px; white-space:nowrap; }
   .seg { display:flex; gap:4px; margin:6px 0; } .seg button { flex:1; }
   #xPrompt { width:100%; min-height:54px; resize:vertical; background:var(--input); color:var(--text); border:1px solid var(--line); border-radius:4px; padding:4px 6px; font:inherit; }
@@ -111,6 +114,7 @@
   <nav id="viewTabs" aria-label="AI Fill views" role="tablist">
     <button id="tab-expand" role="tab" aria-selected="true" data-view="expand" title="Reframe the picture and generate the surroundings.">Crop &amp; Expand</button>
     <button id="tab-patch" role="tab" aria-selected="false" data-view="patch" tabindex="-1" title="Paint an area and replace it with FLUX.1 Fill or FLUX.3 Klein.">Patch Fill</button>
+    <button id="tab-select" role="tab" aria-selected="false" data-view="select" tabindex="-1" title="Select things in the picture from a text prompt (SAM), for Patch Fill or as a selection in the editor.">Select</button>
     <button id="tab-settings" role="tab" aria-selected="false" data-view="settings" tabindex="-1" title="Theme, connection, ComfyUI setup check and About">Settings &amp; Info</button>
   </nav>
 </header>
@@ -149,10 +153,21 @@
     <h2 id="xModeHeading">Crop &amp; Expand</h2>
     <div class="gbody">
       <div class="ratios" id="xRatios"></div>
+      <div id="xSelectControls" hidden>
+        <div class="row"><label for="xSelPrompt" title="What to select, in a few words. Separate several things with commas, for example: tattoo, text. Each finds every match (up to 50); add :N to limit one, for example face:1.">find</label><input id="xSelPrompt" type="text" placeholder="tattoo, text" spellcheck="false"></div>
+        <div class="seg"><button id="xSelRun" title="Replace the selection with everything that matches.">Select</button><button id="xSelAdd" title="Add everything that matches to the current selection.">Add</button></div>
+        <div class="row"><label for="xSelThreshold" title="How sure SAM must be. Lower finds more (and more wrong things); higher finds less.">threshold</label><input id="xSelThreshold" type="range" min="0.05" max="0.95" step="0.05" value="0.5"><input id="xSelThresholdValue" class="val" type="text" readonly tabindex="-1" aria-label="Threshold" value="0.50"></div>
+        <div class="row"><label for="xSelGrow" title="Grow each found area by this many pixels.">grow px</label><input id="xSelGrow" type="range" min="0" max="100" step="1" value="0"><input id="xSelGrowValue" class="val" type="text" readonly tabindex="-1" aria-label="Grow in pixels" value="0"></div>
+        <div class="row"><label for="xSelModel" title="The SAM 3 or 3.1 checkpoint in ComfyUI's models/checkpoints.">model</label><select id="xSelModel" style="flex:1"></select></div>
+      </div>
       <div id="xPatchControls" hidden>
         <div class="seg"><button id="xPaint" class="on" aria-pressed="true" title="Paint the area to replace. Wheel to zoom; middle-drag or Space+drag to pan.">Paint</button><button id="xErase" aria-pressed="false" title="Erase painted mask without changing the source image.">Erase</button><button id="xClearPatch" title="Remove all painted mask strokes.">Clear mask</button></div>
         <div class="row"><label for="xBrush" title="Brush diameter in original image pixels (1–512), independent of zoom. The circular cursor shows its displayed size for Paint and Erase.">brush size</label><input id="xBrush" type="range" min="1" max="512" value="80"><input id="xBrushValue" class="val" type="text" readonly tabindex="-1" aria-label="Brush size in pixels" value="80"></div>
-        <div class="row"><label for="xContext" title="0%: Local context enclosing all painted strokes plus at least 64 source pixels or 25% of their bounding width/height on each side, clipped to the image. 100%: Whole image. Higher values expand those bounds toward the whole image. Megapixels applies to this region; less context gives small patches more model detail, not necessarily faster generation.">context</label><input id="xContext" type="range" min="0" max="100" step="1" value="100" aria-describedby="xInfo"><input id="xContextValue" class="val" type="text" readonly tabindex="-1" aria-label="Selected context percentage" value="100%"></div>
+        <div class="row" id="xContextRow"><label for="xContext" title="0%: Local context enclosing all painted strokes plus at least 64 source pixels or 25% of their bounding width/height on each side, clipped to the image. 100%: Whole image. Higher values expand those bounds toward the whole image. Megapixels applies to this region; less context gives small patches more model detail, not necessarily faster generation.">context</label><input id="xContext" type="range" min="0" max="100" step="1" value="100" aria-describedby="xInfo"><input id="xContextValue" class="val" type="text" readonly tabindex="-1" aria-label="Selected context percentage" value="100%"></div>
+      </div>
+      <div id="xSelectOutput" hidden>
+        <div class="row"><label for="xSelFeather" title="Soften the edge of the selection sent to the editor or saved, by this many pixels. Use in Patch Fill is not feathered here: Patch Fill feathers by its own setting.">feather px</label><input id="xSelFeather" type="range" min="0" max="50" step="1" value="0"><input id="xSelFeatherValue" class="val" type="text" readonly tabindex="-1" aria-label="Feather in pixels" value="0"></div>
+        <div class="seg"><button id="xSelPatch" title="Use this selection as the Patch Fill mask (it replaces the painted mask there).">Use in Patch Fill</button><button id="xSelSend">Send selection</button></div>
       </div>
       <div id="xInfo"></div>
       <div id="xGenerate"><button class="primary" id="xRun" disabled title="Generate the new area with ComfyUI. The picture itself is not changed.">Generate</button><div id="xVariations" role="group" aria-label="Number of variations"><button data-count="1" class="on" aria-pressed="true">1</button><button data-count="2" aria-pressed="false">2</button><button data-count="3" aria-pressed="false">3</button></div></div>
@@ -190,6 +205,10 @@ const X = {ready:false, img:null, el:null, resEl:null, W:0, H:0, ratio:[4,3], la
 X.mode = 'expand';
 X.modeViews = {};
 X.mask = document.createElement('canvas');
+X.selMask = document.createElement('canvas');  // Select's own mask: red, alpha = selected
+X.selHas = false;
+const paintMode = () => X.mode === 'patch' || X.mode === 'select';
+const activeMask = () => X.mode === 'select' ? X.selMask : X.mask;
 let patchErasing = false, patchHasMask = false, patchSpace = false;
 let patchSupport = null;
 function patchContextBounds(support, width, height, context) {
@@ -204,7 +223,7 @@ function patchCursor() {
   const canvas=$('xCanvas'),cursor=$('xBrushCursor'),rect=canvas.getBoundingClientRect();
   cursor.hidden=true;
   if(X.drag?.kind==='viewport-pan'){canvas.style.cursor='grabbing';return;}
-  if(X.mode!=='patch'||X.view!=='frame'){if(canvas.style.cursor==='none')canvas.style.cursor='default';return;}
+  if(!paintMode()||X.view!=='frame'){if(canvas.style.cursor==='none')canvas.style.cursor='default';return;}
   canvas.style.cursor=patchSpace?'grab':'crosshair';
   if(!patchPointer||!X.img||!X.v||X.running||busy||X.settingsSaving||X.modeLoading||patchSpace)return;
   const px=patchPointer[0]-rect.left,py=patchPointer[1]-rect.top,[x,y]=xToImg(px,py);
@@ -215,46 +234,55 @@ function patchCursor() {
   cursor.hidden=false;canvas.style.cursor='none';
 }
 function patchStroke(from, to) {
-  const g = X.mask.getContext('2d'), width = +$('xBrush').value;
+  const g = activeMask().getContext('2d'), width = +$('xBrush').value;
   g.globalCompositeOperation = patchErasing ? 'destination-out' : 'source-over';
   g.strokeStyle = g.fillStyle = '#ff3c5a'; g.lineWidth = width; g.lineCap = 'round';
   g.beginPath(); g.moveTo(...from); g.lineTo(...to); g.stroke();
   g.beginPath(); g.arc(...to, width/2, 0, Math.PI*2); g.fill();
 }
-function patchChanged() {
-  const pixels = X.mask.getContext('2d').getImageData(0,0,X.W,X.H).data;
+function maskSupport(canvas) {
+  const pixels = canvas.getContext('2d').getImageData(0,0,X.W,X.H).data;
   let l=X.W,t=X.H,r=0,b=0;
   for(let i=3;i<pixels.length;i+=4)if(pixels[i]){
     const p=(i-3)/4,x=p%X.W,y=Math.floor(p/X.W);
     l=Math.min(l,x);t=Math.min(t,y);r=Math.max(r,x+1);b=Math.max(b,y+1);
   }
-  patchSupport=r>l?[l,t,r,b]:null;patchHasMask=!!patchSupport;
-  xInfo(); xDraw();
+  return r>l?[l,t,r,b]:null;
+}
+function patchChanged() {
+  if(X.mode==='select'){X.selHas=!!maskSupport(X.selMask);}
+  else {patchSupport=maskSupport(X.mask);patchHasMask=!!patchSupport;}
+  xButtons(); xInfo(); xDraw();
 }
 function patchClear() {
   X.mask.width=X.W; X.mask.height=X.H; patchHasMask=false;patchSupport=null;
+  X.selMask.width=X.W; X.selMask.height=X.H; X.selHas=false;
 }
 async function setCropMode(mode) {
-  if (busy || X.running || X.settingsSaving || X.modeLoading || Object.keys(queuedSettings).length || !['expand','patch'].includes(mode)) return;
+  if (busy || X.running || X.settingsSaving || X.modeLoading || Object.keys(queuedSettings).length || !['expand','patch','select'].includes(mode)) return;
   if(X.mode===mode)return;
   if ($('presetNameDialog').open) $('presetNameDialog').close();
   xEnd();patchPointer=null;
   X.modeViews[X.mode]={v:X.v};
   X.mode=mode; X.v=X.modeViews[mode]?.v || null;
   X.modeLoading=true;X.presetsReady=false;
-  $('xModeHeading').textContent=mode==='patch'?'Patch Fill':'Crop & Expand';
-  document.querySelector('aside').classList.toggle('patch-mode',mode==='patch');
+  const select=mode==='select';
+  $('xModeHeading').textContent=select?'Select':mode==='patch'?'Patch Fill':'Crop & Expand';
+  document.querySelector('aside').classList.toggle('patch-mode',mode!=='expand');
   document.querySelector('details.crop-section').classList.toggle('grp',mode==='patch');
-  $('xTabFrame').textContent=mode==='patch'?'Paint patch':'Frame';
-  $('xTabFrame').title=mode==='patch'?'Paint the patch mask':'Place the frame';
-  $('xRatios').hidden=mode==='patch';$('xPatchControls').hidden=mode!=='patch';
-  setVariations(localStorage.getItem(mode==='patch'?'shppatch-var':'shpx-var') || 1);
+  $('xTabFrame').textContent=select?'Selection':mode==='patch'?'Paint patch':'Frame';
+  $('xTabFrame').title=select?'The selection on the picture: paint or erase to correct it':mode==='patch'?'Paint the patch mask':'Place the frame';
+  $('xRatios').hidden=mode!=='expand';$('xPatchControls').hidden=mode==='expand';$('xContextRow').hidden=select;
+  $('xSelectControls').hidden=$('xSelectOutput').hidden=!select;
+  $('xGenerate').hidden=$('presetBar').hidden=document.querySelector('aside > details.crop-section').hidden=$('xResTabs').hidden=select;
+  if(select){X.view='frame';$('xVariationNote').hidden=true;$('xTabFrame').classList.add('on');}
+  else setVariations(localStorage.getItem(mode==='patch'?'shppatch-var':'shpx-var') || 1);
   X.ready=false; xRefresh(!X.v); xTransferTitles();
-  try { await loadPresets(); }
+  try { if(select) await loadSelectStatus(); else await loadPresets(); }
   finally {X.modeLoading=false;xButtons();xInfo();}
 }
 // Tabs: the two modes plus Settings & Info, as in SHP Portrait Tools. Navigation is locked while work is running.
-const VIEWS = ['expand', 'patch', 'settings'];
+const VIEWS = ['expand', 'patch', 'select', 'settings'];
 let settingsOpen = false;
 const viewLocked = () => !!(busy || X.running || X.settingsSaving || X.modeLoading || Object.keys(queuedSettings).length);
 function renderTabs() {
@@ -312,7 +340,7 @@ window.addEventListener('message',async event=>{
 });
 $('xPaint').onclick=()=>{patchErasing=false;$('xPaint').classList.add('on');$('xErase').classList.remove('on');$('xPaint').setAttribute('aria-pressed','true');$('xErase').setAttribute('aria-pressed','false');};
 $('xErase').onclick=()=>{patchErasing=true;$('xErase').classList.add('on');$('xPaint').classList.remove('on');$('xPaint').setAttribute('aria-pressed','false');$('xErase').setAttribute('aria-pressed','true');};
-$('xClearPatch').onclick=()=>{if(!busy&&!X.running){patchClear();xInfo();xDraw();}};
+$('xClearPatch').onclick=()=>{if(busy||X.running)return;const m=activeMask();m.width=X.W;m.height=X.H;patchChanged();};
 $('xBrush').oninput=()=>{$('xBrushValue').value=$('xBrush').value;patchCursor();};
 window.addEventListener('keydown',e=>{if(e.code==='Space' && !e.target.matches('input,textarea,select,button')){patchSpace=true;patchCursor();e.preventDefault();}});
 window.addEventListener('keyup',e=>{if(e.code==='Space'){patchSpace=false;patchCursor();}});
@@ -345,6 +373,11 @@ function xResetFrame(w) { if (X.free) { X.fw = X.W; X.fh = X.H; X.aspect = X.W/X
 function xMargins() { const h = fH(); return [-X.fx, -X.fy, X.fx + X.fw - X.W, X.fy + h - X.H]; }
 function xSyncSize() {}
 function xInfo() {
+  if (X.mode === 'select') {
+    $('xInfo').textContent = !X.img ? 'Get a picture, then type what to select.' : X.selHas ? 'Paint or Erase corrects the selection; Add finds more.' : 'Nothing selected yet.';
+    $('xInfo').title='';
+    return;
+  }
   if (X.mode === 'patch') {
     const bounds=X.img?patchContextBounds(patchSupport,X.W,X.H,+$('xContext').value):null;
     $('xInfo').textContent = `Processing ${bounds?bounds[2]-bounds[0]:0} x ${bounds?bounds[3]-bounds[1]:0} of ${X.W} x ${X.H} px`;
@@ -371,6 +404,9 @@ function xButtons() {
   $('xGet').disabled = blocked; $('xFiles').disabled = blocked; $('xConnection').disabled = blocked; $('xPhotoshopPair').disabled = blocked; $('xPhotoshopRevoke').disabled = blocked; document.querySelectorAll('#xVariations button').forEach(e => e.disabled = blocked); document.querySelectorAll('#xAdv input,#xAdv select').forEach(e => e.disabled = blocked);
   document.querySelectorAll('#xRatios button,#xPrompt').forEach(e=>e.disabled=blocked);
   $('xFreeMemory').disabled = blocked;
+  ['xSelPrompt','xSelThreshold','xSelGrow','xSelModel','xSelFeather'].forEach(id=>$(id).disabled=blocked);
+  $('xSelRun').disabled=$('xSelAdd').disabled=blocked||!X.img;
+  $('xSelPatch').disabled=$('xSelSend').disabled=blocked||!X.img||!X.selHas;
   if ($('smethod')) $('smethod').disabled = blocked;
   if($('presetSel')){$('presetSel').disabled=blocked||!X.presetsReady;$('presetNew').disabled=blocked||!X.presetsReady;presetButtons();}
 }
@@ -403,7 +439,7 @@ setVariations(localStorage.getItem('shpx-var') || 1);
    so changing the size never zooms. Only if the frame is moved outside that box does the view grow to keep it in sight. */
 function xFit() {
   const c = $('xCanvas'), r = c.getBoundingClientRect(); if (!X.img || !r.width) return;
-  if (X.mode==='patch') {
+  if (paintMode()) {
     const k=Math.min((r.width-56)/X.W,(r.height-56)/X.H);
     X.v={k,ox:(r.width-X.W*k)/2,oy:(r.height-X.H*k)/2};return;
   }
@@ -428,9 +464,9 @@ function xDraw() {
     g.imageSmoothingQuality = 'high'; g.drawImage(X.resEl, X.rv.ox, X.rv.oy, rw*X.rv.k, rh*X.rv.k);
     return;
   }
-  if (X.mode==='patch') {
+  if (paintMode()) {
     g.drawImage(X.el,ix,iy,iw,ih);
-    g.globalAlpha=.4;g.drawImage(X.mask,ix,iy,iw,ih);g.globalAlpha=1;
+    g.globalAlpha=X.mode==='select'?.55:.4;g.drawImage(activeMask(),ix,iy,iw,ih);g.globalAlpha=1;
     return;
   }
   g.fillStyle = 'rgba(76,141,255,.10)'; g.fillRect(fx, fy, fw, fh);
@@ -452,7 +488,7 @@ const HCURSOR = ['nwse-resize', 'nesw-resize', 'nesw-resize', 'nwse-resize', 'ns
 function xPointer(e) { const r = $('xCanvas').getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
 function xToImg(px, py) { return [(px - X.v.ox)/X.v.k, (py - X.v.oy)/X.v.k]; }
 $('xCanvas').addEventListener('wheel', e => {
-  if(X.mode==='patch' && X.view==='frame' && X.v && !X.running && !busy) {
+  if(paintMode() && X.view==='frame' && X.v && !X.running && !busy) {
     e.preventDefault();
     patchPointer=[e.clientX,e.clientY];
     const [px,py]=xPointer(e),k=Math.min(16,Math.max(.002,X.v.k*Math.exp(-e.deltaY*.0015))),s=k/X.v.k;
@@ -475,7 +511,7 @@ $('xCanvas').addEventListener('pointerdown', e => {
     X.drag={kind:'viewport-pan',view,px,py,ox:view.ox,oy:view.oy,pointerId:e.pointerId};
     $('xCanvas').setPointerCapture(e.pointerId);patchCursor();return;
   }
-  if(X.mode==='patch' && X.view==='frame') {
+  if(paintMode() && X.view==='frame') {
     if(!X.img||X.running||busy||!X.v||e.button!==0)return;
     const [px,py]=xPointer(e),point=xToImg(px,py);
     if(patchSpace)X.drag={kind:'patch-pan',px,py,ox:X.v.ox,oy:X.v.oy};
@@ -505,7 +541,7 @@ $('xCanvas').addEventListener('pointermove', e => {
     X.drag.view.ox=X.drag.ox+px-X.drag.px;X.drag.view.oy=X.drag.oy+py-X.drag.py;
     xDraw();return;
   }
-  if(X.mode==='patch' && X.view==='frame') {
+  if(paintMode() && X.view==='frame') {
     if(X.drag?.kind==='paint') {const point=xToImg(px,py);patchStroke(X.drag.point,point);X.drag.point=point;xDraw();}
     else if(X.drag?.kind==='patch-pan'){X.v.ox=X.drag.ox+px-X.drag.px;X.v.oy=X.drag.oy+py-X.drag.py;xDraw();}
     return;
@@ -646,6 +682,8 @@ function editorName(kind) { return kind === 'photoshop' ? 'Photoshop' : 'PhotoCr
 function xTransferTitles() {
   $('xGet').title = X.connection === 'standalone' ? 'Open a local picture.' : `Get the active ${editorName(X.connection)} document (merged).`;
   $('xFiles').hidden = X.connection !== 'standalone' || $('xFiles').options.length === 0;
+  $('xSelSend').textContent = X.sourceKind === 'local' || !X.sourceKind ? 'Save mask' : 'Send selection';
+  $('xSelSend').title = X.sourceKind === 'local' || !X.sourceKind ? 'Save the selection as a black and white PNG beside the picture (numbered, never overwrites).' : `Make this the selection of the document in ${editorName(X.sourceKind)} (one undo step).`;
   $('xSend').title = X.sourceKind === 'local' ? 'Save the selected full-resolution result as a numbered PNG beside the source; never overwrite.' : `Send the selected generated layer to ${editorName(X.sourceKind)}; only expansion results resize its canvas.`;
 }
 async function xRun() {
@@ -914,6 +952,7 @@ let comfyReachable = null;
 let statusRetry = null;
 let statusRequest = 0;
 async function loadStatus() {
+  if (X.mode === 'select') return loadSelectStatus();
   clearTimeout(statusRetry);
   const request = ++statusRequest;
   let r;
@@ -981,6 +1020,83 @@ function contextReadout() {
 }
 $('xContext').oninput = () => {contextReadout();updateStar();};
 $('xContext').onchange = () => saveSettings({patch_context:+$('xContext').value});
+
+/* ---------- Select (SAM in ComfyUI) ---------- */
+const SELECT_STORE = 'shp-aifill-select';
+function selectPrefs() { try { return JSON.parse(localStorage.getItem(SELECT_STORE)) || {}; } catch (e) { return {}; } }
+function saveSelectPrefs() {
+  try { localStorage.setItem(SELECT_STORE, JSON.stringify({prompt:$('xSelPrompt').value, threshold:+$('xSelThreshold').value,
+    grow:+$('xSelGrow').value, feather:+$('xSelFeather').value, model:$('xSelModel').value})); } catch (e) {}
+}
+function selectReadouts() {
+  $('xSelThresholdValue').value=(+$('xSelThreshold').value).toFixed(2);
+  $('xSelGrowValue').value=$('xSelGrow').value; $('xSelFeatherValue').value=$('xSelFeather').value;
+}
+(function initSelect() {
+  const p = selectPrefs();
+  if (typeof p.prompt === 'string') $('xSelPrompt').value = p.prompt;
+  if (Number.isFinite(p.threshold)) $('xSelThreshold').value = p.threshold;
+  if (Number.isFinite(p.grow)) $('xSelGrow').value = p.grow;
+  if (Number.isFinite(p.feather)) $('xSelFeather').value = p.feather;
+  selectReadouts();
+  ['xSelThreshold','xSelGrow','xSelFeather'].forEach(id => { $(id).oninput = selectReadouts; $(id).onchange = saveSelectPrefs; });
+  $('xSelPrompt').onchange = saveSelectPrefs; $('xSelModel').onchange = () => { saveSelectPrefs(); loadSelectStatus(); };
+  $('xSelPrompt').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); selectRun(e.shiftKey); } };
+})();
+let selectStatusRequest = 0;
+async function loadSelectStatus() {
+  const request = ++selectStatusRequest, wanted = $('xSelModel').value || selectPrefs().model || '';
+  let r;
+  try { r = await api('/api/segment/status', {model: wanted}); }
+  catch (e) { if (request === selectStatusRequest) setStatus(e.message, true); return; }
+  if (request !== selectStatusRequest || X.mode !== 'select') return;
+  const models = r.models.length ? r.models : [r.model];
+  fillSelect('xSelModel', models, models.includes(wanted) ? wanted : models[0]);
+  X.selReady = r.ok;
+  $('xSelRun').title = r.message || 'Replace the selection with everything that matches.';
+  if (!r.ok) setStatus(r.reachable === false ? r.message : r.message + ' (see MODELS.md)', true);
+  xButtons(); xInfo();
+}
+async function selectRun(add) {
+  if (X.running || busy || !X.img || X.mode !== 'select') return;
+  const prompt = $('xSelPrompt').value.trim();
+  if (!prompt) { setStatus('Type what to select, for example: tattoo', true); $('xSelPrompt').focus(); return; }
+  saveSelectPrefs(); setBusy(true); xButtons(); setStatus(`Finding “${prompt}” with SAM…`);
+  const seq = X.seq;
+  try {
+    const r = await api('/api/segment', {seq, prompt, model:$('xSelModel').value || undefined,
+      threshold:+$('xSelThreshold').value, grow:+$('xSelGrow').value});
+    if (seq !== X.seq) return;
+    const el = new Image(); el.src = r.mask; await el.decode();
+    if (seq !== X.seq) return;
+    const g = X.selMask.getContext('2d');
+    if (!add) { X.selMask.width = X.W; X.selMask.height = X.H; }
+    g.globalCompositeOperation = 'source-over'; g.drawImage(el, 0, 0);
+    X.selHas = !!maskSupport(X.selMask);
+    setBusy(false);
+    setStatus(r.selected ? `Selected ${r.selected.toLocaleString()} px matching “${prompt}”.` : `Nothing found for “${prompt}”. Try other words or a lower threshold.`, !r.selected, !!r.selected);
+  } catch (e) { setBusy(false); setStatus(e.message, true); }
+  finally { setBusy(false); xButtons(); xInfo(); xDraw(); }
+}
+$('xSelRun').onclick = () => selectRun(false);
+$('xSelAdd').onclick = () => selectRun(true);
+$('xSelPatch').onclick = async () => {
+  if (busy || X.running || !X.selHas) return;
+  X.mask.width = X.W; X.mask.height = X.H; X.mask.getContext('2d').drawImage(X.selMask, 0, 0);
+  patchSupport = maskSupport(X.mask); patchHasMask = !!patchSupport;
+  await selectView('patch');
+  if (X.mode === 'patch') setStatus('The selection is now the Patch Fill mask. Paint or Erase to correct it, then Generate.', false, true);
+};
+$('xSelSend').onclick = async () => {
+  if (busy || X.running || !X.selHas) return;
+  xTransferBusy(true); setStatus(X.sourceKind === 'local' ? 'Saving the mask beside the picture…' : `Sending the selection to ${editorName(X.sourceKind)}…`);
+  try {
+    const r = await api('/api/selection/send', {seq:X.seq, mask:X.selMask.toDataURL('image/png'), feather:+$('xSelFeather').value});
+    setBusy(false);
+    setStatus(r.saved ? `Saved mask: ${r.path}` : `Selection set in ${r.document}.`, false, true);
+  } catch (e) { setStatus(e.message, true); }
+  finally { xTransferBusy(false); }
+};
 
 /* ---------- presets ---------- */
 const presets = {presets: {}, last: null};
@@ -1050,14 +1166,14 @@ $('presetRemove').onclick = () => {
   const v = $('presetSel').value; if (v === 'builtin' || !confirm(`Delete the preset "${v.slice(2)}"?`)) return;
   presetCall('/api/presets/delete', {name: v.slice(2)});
 };
-window.addEventListener('focus', () => { if (!X.running && !X.settingsSaving) loadStatus().then(updateStar); });
+window.addEventListener('focus', () => { if (X.running || X.settingsSaving || X.modeLoading) return; if (X.mode === 'select') loadSelectStatus(); else loadStatus().then(updateStar); });
 if (localStorage.getItem('shpx-land') === '0') X.land = false;
 X.modeLoading=true;xButtons(); xSyncSize(); xInfo(); xDraw();
 async function initializeCrop() {
   let saved = null; try { saved = localStorage.getItem('shp-aifill-view'); } catch (e) {}
   const mode=new URLSearchParams(location.search).get('mode') || saved;
   X.modeLoading=false;
-  if(mode==='patch')await setCropMode('patch');
+  if(mode==='patch'||mode==='select')await setCropMode(mode);
   else {X.modeLoading=true;try{await loadPresets();}finally{X.modeLoading=false;xButtons();xInfo();}}
   X.initialized=true; renderTabs();
   if(parent!==window)parent.postMessage({type:'shp-crop-ready'},location.origin);

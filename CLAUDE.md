@@ -82,13 +82,20 @@ worker on free ports with `--no-browser`; desktop tests check the host logic wit
   `status(..., mode="patch")` picks the prefix)), the `Comfy` client with a minimal stdlib WebSocket
   (`_WS`, falls back to polling `/history`), `status()` which checks `/object_info` for required nodes/model files, and
   the `expand_variations` / `patch_variations` loops (seed, seed+1, …). Model filenames come from `AIFILL_*` env vars.
+- `src/shp_ai_fill/segment.py` — Select: SAM 3.1 through core ComfyUI nodes (`SAM3_Detect`; `prompt_text` adds
+  `:50` so each prompt finds every match), `detect()` returns a full-size L mask. Server: `/api/segment` (outside
+  `LOCK`, own `SEGMENT_LOCK`; answers a red RGBA PNG for the page), `/api/selection/send` (PhotoCraft
+  `send_selection` via `select.loadSelection` from a scratch mask document; Photoshop `selection` job,
+  capability `selection-gray8-v1`, which renews the Get marker; local: `<stem>_shpmask_NNN.png`). The page's
+  Select tab is a third `X.mode` ('select') with its own `X.selMask`, no presets; Use in Patch Fill copies it
+  into `X.mask`.
 - `src/shp_ai_fill/photocraft_bridge.py` — subclass of `shared/photocraft/bridge.py` that sends a result back as a
   canvas resize + one layer in a single undo step.
 - `src/shp_ai_fill/shared/` — **copies** of helpers from shp-portrait-tools (lifecycle/browser-tab tracking,
   local output, Windows process/fs helpers, PhotoCraft client incl. Flatpak discovery). Fixes upstream are
   not synced automatically.
 - `src/shp_ai_fill/ui/index.html` — the whole front end, no build step; shared CSS/JS from `shared/ui/` is served by
-  the server. Tabs as in Portrait Tools' Skin Tools page: Crop & Expand / Patch Fill (`selectView` → `setCropMode`,
+  the server. Tabs as in Portrait Tools' Skin Tools page: Crop & Expand / Patch Fill / Select (`selectView` → `setCropMode`,
   locked while work runs) and Settings & Info (theme via `theme.js` into `#themeSettings`, connection, setup check,
   About). In Portrait Tools the mode came from its shell (`shp-tools-crop-mode` messages); that path still works.
 - `comfyui/custom_nodes/seam-color-correct/` — a ComfyUI custom node (`SeamColorCorrect`) the user installs into

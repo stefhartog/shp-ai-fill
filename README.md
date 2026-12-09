@@ -8,13 +8,16 @@ Local Crop & Expand and Patch Fill for portrait photography, run through your ow
   FLUX.1 Fill, FLUX.2 Klein or FLUX.3 Klein. Klein has separate settings, a soft seam blend and
   optional compatible LoRA support; FLUX.3 Klein uses an outpaint LoRA, with INT8 or BF16 files.
 - **Patch Fill** — paint an area to replace with FLUX.1 Fill or FLUX.3 Klein while retaining surrounding context.
+- **Select** — select things from a text prompt with SAM 3.1 (for example `tattoo, text`), correct the
+  selection with the brush, then use it as the Patch Fill mask, send it as the selection of the document
+  in PhotoCraft or Photoshop, or save it as a PNG mask.
 
 <p align="center">
   <a href="docs/images/crop-and-expand.png"><img src="docs/images/crop-and-expand.png" alt="Crop &amp; Expand workspace" width="48%"></a>
   <a href="docs/images/patch-fill.png"><img src="docs/images/patch-fill.png" alt="Patch Fill mask-painting view" width="48%"></a>
 </p>
 
-The window has three tabs: **Crop & Expand**, **Patch Fill** and **Settings & Info** (theme, connection,
+The window has four tabs: **Crop & Expand**, **Patch Fill**, **Select** and **Settings & Info** (theme, connection,
 ComfyUI setup check, About). Choose the **connection** in Settings & Info:
 
 - **PhotoCraft** (default): Get Image takes the active PhotoCraft document (merged); Send Result
@@ -96,7 +99,9 @@ Skin Tools Connector; both can be installed).
 sRGB and closes it again, so your document is not changed. Documents with transparent areas and 32-bit
 documents are refused. **Send Result** grows or crops the canvas and adds the generated area as the top
 layer, converted to the document's profile and bit depth, as one History step; it is refused when the
-document changed since Get Image, so Get Image again before each send.
+document changed since Get Image, so Get Image again before each send. **Send selection** (Select tab, needs
+AI Fill Connector 0.4.0 or newer) makes the selection the document's selection, as one History step; Send
+Result still works for the same Get Image afterwards.
 
 The panel only connects to AI Fill on its default port (18768, `ports.fill` in `launcher.json`). Forget
 pairing in Settings & Info removes the stored pairing.

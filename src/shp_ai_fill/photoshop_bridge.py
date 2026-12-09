@@ -17,6 +17,7 @@ from shp_ai_fill.shared.photoshop import IDENTIFIER, MAX_PIXELS
 
 CAPTURE = "capture-srgb8-v1"
 SEND = "expand-rgba8-v1"
+SELECTION = "selection-gray8-v1"
 
 
 def _document(doc):
@@ -98,3 +99,31 @@ class Bridge:
                     "width": width, "height": height}
 
         return self.broker.execute("expand", params, prepare=prepare, finish=finish)
+
+    def send_selection(self, mask, doc):
+        """Make `mask` (L, 0..255, the document's size) the selection of the document of Get Image, as one history
+        step. The panel renews the Get Image (a selection changes the history), so `doc` gets the new marker."""
+        if SELECTION not in self.broker.capabilities:
+            raise ControlError("This AI Fill Connector cannot set selections yet; install AI Fill Connector 0.4.0 "
+                               "or newer in Photoshop and reconnect it")
+        values = np.ascontiguousarray(mask, dtype=np.uint8)
+        if values.ndim != 2:
+            raise ValueError("the selection must be one channel")
+        height, width = values.shape
+        source = _document(doc)
+        if (source["width"], source["height"]) != (width, height):
+            raise ControlError(f"the document was {source['width']}x{source['height']} at Get Image but the selection "
+                               f"is {width}x{height}: get the picture again")
+        params = {"doc": {key: source[key] for key in ("index", "name", "width", "height", "marker", "capture")},
+                  "width": width, "height": height, "bytes": values.nbytes}
+
+        def prepare(job):
+            job.blob("mask").write_bytes(values.tobytes())
+
+        def finish(job, result):
+            if not isinstance(result, dict) or result.get("sent") is not True or not isinstance(result.get("marker"), str):
+                raise ControlError("Photoshop did not confirm the selection")
+            doc["marker"] = result["marker"]
+            return {"document": result.get("document") or source["name"], "width": width, "height": height}
+
+        return self.broker.execute("selection", params, prepare=prepare, finish=finish)
