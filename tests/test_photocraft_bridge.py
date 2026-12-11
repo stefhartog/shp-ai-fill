@@ -1,8 +1,12 @@
 """AI Fill PhotoCraft send contracts against an in-memory fake. Shared transport tests live upstream."""
 
+import json
+import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 from PIL import Image
@@ -10,6 +14,7 @@ from PIL import Image
 from fake_photocraft import FakePhotoCraft
 from shp_ai_fill.photocraft_bridge import Bridge
 from shp_ai_fill.shared.photocraft import ControlError
+from shp_ai_fill.shared.photocraft import bridge as B
 
 
 class BridgeTests(unittest.TestCase):
@@ -79,6 +84,155 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(list(b.exchange.iterdir()), [])
         with self.assertRaisesRegex(ControlError, "get the picture again"):
             b.send_selection(np.zeros((40, 64), np.uint8), b.client.documents[0])
+
+
+class AgentConnectionTests(unittest.TestCase):
+    """PhotoCraft 0.24.1+: the ordinary window publishes agent-connection.json; AI Fill prefers it."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.settings = self.root / "settings"
+        self.settings.mkdir()
+        self.documents = self.root / "Documents"
+        self.token = self.settings / "agent-control.token"
+        self.token.write_text("b" * 64)
+        self.env = {"APPDATA": str(self.root / "appdata"), "XDG_CONFIG_HOME": str(self.root / "xdg"),
+                    "PHOTOCRAFT_CONFIG_DIR": str(self.settings)}
+
+    def publish(self, pid=4242, **extra):
+        data = {"version": 1, "pid": pid, "port": 7979, "tokenFile": str(self.token), "app": "0.24.6"} | extra
+        (self.settings / "agent-connection.json").write_text(json.dumps(data))
+
+    def prefs(self, text):
+        (self.settings / "config.toml").write_text("[integrations]\n" + text)
+
+    def test_connection_needs_a_live_process_and_a_well_formed_file(self):
+        self.assertIsNone(B.agent_connection(self.env, alive=lambda pid: True))
+        self.publish()
+        found = B.agent_connection(self.env, alive=lambda pid: pid == 4242)
+        self.assertEqual((found["port"], found["token_file"], found["settings_dir"]), (7979, self.token, self.settings))
+        self.assertIsNone(B.agent_connection(self.env, alive=lambda pid: False))
+        for bad in ({"version": 2}, {"port": "7979"}, {"tokenFile": "relative.token"}, {"pid": 0}):
+            with self.subTest(bad=bad):
+                self.publish(**bad)
+                self.assertIsNone(B.agent_connection(self.env, alive=lambda pid: True))
+        (self.settings / "agent-connection.json").write_text("{not json")
+        self.assertIsNone(B.agent_connection(self.env, alive=lambda pid: True))
+
+    def test_agent_folders_default_set_and_closed(self):
+        default = self.documents / "ArtCraft" / "Agents" / "PhotoCraft"
+        self.assertEqual(B.agent_folders(self.settings, self.documents), (default, default))
+        self.prefs('readRoot = ""\nwriteRoot = ""\n')
+        self.assertEqual(B.agent_folders(self.settings, self.documents), (default, default))
+        shared = (self.root / "Agent Files").as_posix()
+        self.prefs(f'readRoot = "{shared}"\nwriteRoot = "relative"\n')
+        self.assertEqual(B.agent_folders(self.settings, self.documents), (Path(shared), None))
+        (self.settings / "config.toml").unlink()
+        (self.settings / "preferences.json").write_text(json.dumps({"integrations": {"writeRoot": shared}}))
+        self.assertEqual(B.agent_folders(self.settings, self.documents), (default, Path(shared)))
+
+    def test_agents_enabled_from_saved_preferences(self):
+        self.prefs("connectAgents = true\ncontrolPort = 7878\n")
+        self.assertTrue(B.agents_enabled(self.settings))
+        self.prefs("allowAgentControl = false\nconnectAgents = true\n")
+        self.assertFalse(B.agents_enabled(self.settings))
+        self.prefs("connectAgents = false\ncontrolPort = 7878\n")
+        self.assertFalse(B.agents_enabled(self.settings))
+
+    def test_bridge_prefers_the_open_window_and_falls_back_at_the_next_status(self):
+        default = self.documents / "ArtCraft" / "Agents" / "PhotoCraft"
+        configured = {"SHP_PC_PORT": "1", "SHP_PC_TOKEN_FILE": str(self.root / "own.token"),
+                      "SHP_PC_EXCHANGE": str(self.root / "exchange"), "SHP_PC_READ_ROOT": str(self.root / "exchange")}
+        real = B.agent_connection
+        live = {"on": True}
+
+        def connection(environ=None, alive=None):
+            return real(self.env, alive=lambda pid: live["on"])
+
+        with patch.dict(os.environ, self.env | configured), \
+             patch.object(B, "_documents_dir", return_value=self.documents), \
+             patch.object(B, "agent_connection", side_effect=connection):
+            self.publish()
+            b = Bridge()
+            self.assertEqual((b.route, b.port), ("configured", 1))
+            b.refresh()
+            self.assertEqual((b.route, b.port, b.token_file), ("agents", 7979, self.token))
+            self.assertTrue(b.client.challenge)
+            self.assertEqual(b.exchange, default / "SHP AI Fill")
+            self.assertTrue(b.exchange.is_dir())
+            calls = []
+            b.client.call = lambda method, **params: calls.append((method, params))
+            b._save("file 1.png", 3)
+            self.assertEqual(calls, [("app.save", {"path": "SHP AI Fill/file 1.png"})])
+            # PhotoCraft closes: the next status check goes back to the configured instance.
+            live["on"] = False
+            b.client.call = lambda method, **params: (_ for _ in ()).throw(ControlError("down"))
+            with self.assertRaises(ControlError):
+                b.status()
+            self.assertEqual((b.route, b.port), ("configured", 1))
+
+    def test_differing_read_and_write_folders_are_refused(self):
+        self.prefs(f'readRoot = "{(self.root / "in").as_posix()}"\nwriteRoot = "{(self.root / "out").as_posix()}"\n')
+        self.publish()
+        with patch.dict(os.environ, self.env), \
+             patch.object(B, "agent_connection", return_value={"port": 7979, "token_file": self.token,
+                                                                "settings_dir": self.settings, "app": ""}):
+            b = Bridge()
+            with self.assertRaisesRegex(ControlError, "read and write folders differ"):
+                b.refresh()
+
+    def test_explicit_settings_pin_the_configured_route(self):
+        self.publish()
+        with patch.object(B, "agent_connection", return_value={"port": 7979, "token_file": self.token,
+                                                                "settings_dir": self.settings, "app": ""}):
+            b = Bridge(port=1, token_file=self.root / "t", exchange=self.root / "x", read_root=self.root)
+            b.refresh()
+            self.assertEqual((b.route, b.port), ("configured", 1))
+
+    def test_launch_starts_the_ordinary_app_without_control_flags(self):
+        self.prefs("connectAgents = true\ncontrolPort = 7979\n")
+        executable = self.root / "photocraft.exe"
+        executable.touch()
+        published = {"after": 2}
+
+        def connection(environ=None, alive=None):
+            published["after"] -= 1
+            if published["after"] > 0:
+                return None
+            return {"port": 7979, "token_file": self.token, "settings_dir": self.settings, "app": ""}
+
+        def dirs(environ=None):
+            return [self.settings]
+
+        with patch.dict(os.environ, self.env | {"PHOTOCRAFT_BIN": str(executable),
+                                                "PHOTOCRAFT_CONTROL_PORT": "1"}), \
+             patch.object(B, "photocraft_settings_dirs", side_effect=dirs), \
+             patch.object(B, "_documents_dir", return_value=self.documents), \
+             patch.object(B, "agent_connection", side_effect=connection), \
+             patch.object(B.subprocess, "Popen") as popen, \
+             patch("shp_ai_fill.shared.windows_process.popen_outside_job") as outside, \
+             patch.object(B.time, "sleep"):
+            b = Bridge()
+            b.config_dir = self.root / "config"
+            b.client = None
+            with patch.object(Bridge, "session", return_value={}):
+                result = b.launch()
+            started = outside if sys.platform == "win32" else popen
+            args, kwargs = started.call_args
+            self.assertEqual(args[0], [str(executable)])
+            self.assertFalse(any(k.startswith("PHOTOCRAFT_CONTROL") or k == "PHOTOCRAFT_CONFIG_DIR"
+                                 for k in kwargs["env"]))
+            self.assertEqual((result["launched"], result["route"]), (str(executable), "agents"))
+
+    def test_launch_keeps_the_controlled_instance_when_agents_are_off(self):
+        self.prefs("connectAgents = false\n")
+        with patch.dict(os.environ, self.env), \
+             patch.object(B, "photocraft_settings_dirs", return_value=[self.settings]), \
+             patch.object(B, "agent_connection", return_value=None):
+            b = Bridge()
+            self.assertIsNone(b._launch_ordinary())
 
 
 if __name__ == "__main__":

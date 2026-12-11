@@ -90,7 +90,10 @@ worker on free ports with `--no-browser`; desktop tests check the host logic wit
   Select tab is a third `X.mode` ('select') with its own `X.selMask`, no presets; Use in Patch Fill copies it
   into `X.mask`.
 - `src/shp_ai_fill/photocraft_bridge.py` — subclass of `shared/photocraft/bridge.py` that sends a result back as a
-  canvas resize + one layer in a single undo step.
+  canvas resize + one layer in a single undo step. The shared bridge (ported from Portrait Tools 6ff52a7) prefers PhotoCraft
+  0.24.1+'s ordinary window when its `agent-connection.json` names a live pid (`refresh()` only at status / Get Image,
+  never mid-send; challenge auth; exchange `<agent folder>/SHP AI Fill`), else the configured `SHP_PC_*` instance;
+  a `Bridge(...)` with explicit arguments stays on the configured route.
 - `src/shp_ai_fill/shared/` — **copies** of helpers from shp-portrait-tools (lifecycle/browser-tab tracking,
   local output, Windows process/fs helpers, PhotoCraft client incl. Flatpak discovery). Fixes upstream are
   not synced automatically.

@@ -21,7 +21,11 @@ The window has four tabs: **Crop & Expand**, **Patch Fill**, **Select** and **Se
 ComfyUI setup check, About). Choose the **connection** in Settings & Info:
 
 - **PhotoCraft** (default): Get Image takes the active PhotoCraft document (merged); Send Result
-  grows its canvas and adds the generated area as one layer (one undo step).
+  grows its canvas and adds the generated area as one layer (one undo step). With PhotoCraft 0.24.1 or later,
+  turn on agents in PhotoCraft's Preferences › AI Integrations: AI Fill then works with your open PhotoCraft
+  window (Portrait Tools can be connected to it at the same time) and keeps its exchange files in
+  `SHP AI Fill` in PhotoCraft's agent folder (by default `Documents/ArtCraft/Agents/PhotoCraft`). Without that
+  it uses the separately configured PhotoCraft control connection as before.
 - **Photoshop** (Windows): the same, through the AI Fill Connector panel in Photoshop; see
   [Photoshop connection](#photoshop-connection-windows).
 - **Standalone**: Get Image opens a local picture (the desktop window shows a file dialog; in a plain
