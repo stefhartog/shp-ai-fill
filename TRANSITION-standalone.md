@@ -3,6 +3,10 @@
 Status: **Phases 1–4 done** (2026-12-07); first release `v0.2.0` published the same day. Follows the route shp-portrait-tools took after the split
 (its `TRANSITION-install-and-split.md` and commits `76416e4..cacca64`), adapted to AI Fill.
 
+This is a record of the plan; [README.md](README.md) describes the app as it is now. Changed since: a Photoshop
+connection was added in v0.3.0 (`PLAN-photoshop.md`), the setup check became a card in Settings & Info, and the old
+command names are still kept.
+
 ## Decisions
 
 1. **Rename to `shp-ai-fill`** with compatibility, as portrait-tools did: old commands stay as aliases for one release,
@@ -81,8 +85,9 @@ ComfyUI keys into `launcher.json`, copies the node, never overwrites), the page'
 (`/api/setup`: one `/object_info` call, every method, PhotoCraft, a Start ComfyUI button), and the Start Menu
 shortcut reported as up to date on an update.
 
-Releasing: merge to `main`, tag `vX.Y.Z` (matching `version` in `pyproject.toml`), push the tag, then create the
-GitHub release with both installers as assets, e.g. `gh release create vX.Y.Z install.ps1 install.sh`. The
+Releasing: set the version in `pyproject.toml`, `uv.lock` and the examples in `install.ps1` / `install.sh`, merge to
+`main`, tag `vX.Y.Z`, push the tag, then create the GitHub release with both installers and the current connector as
+assets: `gh release create vX.Y.Z install.ps1 install.sh plugins/releases/<version>/shp.ai-fill.connector_PS.ccx`. The
 installers download the tag's source archive, so the assets must come from the same tag.
 
 ## Later

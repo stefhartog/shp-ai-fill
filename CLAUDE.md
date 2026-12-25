@@ -6,13 +6,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 SHP AI Fill: a local app (stdlib HTTP server + single HTML page, shown in a desktop window or a browser) that does **Crop & Expand** (outpainting) and
 **Patch Fill** (inpainting) for portraits by driving the user's own external ComfyUI over HTTP/WebSocket. It can
-get/send documents from/to PhotoCraft. It was split out of `shp-portrait-tools` (see `PROVENANCE.md`) and is being made a standalone desktop app
-in phases (`TRANSITION-standalone.md`; Phases 1–4 done: rename; PhotoCraft/Standalone connection, watch folder
-removed; desktop window + tray; one-command installer. First release: v0.2.0).
+get/send documents from/to PhotoCraft or Photoshop, and make selections from a text prompt (**Select**). It was split out of `shp-portrait-tools` (see `PROVENANCE.md`) and is a standalone desktop
+app; `TRANSITION-standalone.md` records how (all phases done) and has the release steps.
 
 Naming and compatibility rules:
 - Command `shp-ai-fill` is the desktop launcher (`launcher.py`); `shp-ai-fill-web` is the plain web app (`app.py`),
-  and `shp-photocraft-crop`/`shpcrop` are its aliases for one release. Both entry points run `migrate_legacy_data()`
+  and `shp-photocraft-crop`/`shpcrop` are its old names, still kept. Both entry points run `migrate_legacy_data()`
   (unless `AIFILL_DATA` is set; old `shp-photocraft-tools/crop` → `shp-ai-fill`), `app.py` **before** importing
   `server` (whose `DATA` is resolved at import). Never migrate at import time.
 - Read settings variables with `platform_paths.env("NAME")` (`AIFILL_NAME`, falling back to `SHPC_NAME`).
@@ -32,7 +31,7 @@ uv run --no-sync shp-ai-fill-web --dir "$HOME/Pictures" --comfy http://127.0.0.1
 uv run --no-sync python tests/run.py                                                        # full test suite
 ```
 
-Always run tests through `tests/run.py`: it clears the user's `AIFILL_*`/`SHPC_*` variables and sets `AIFILL_DATA`,
+Always run tests through `tests/run.py`: it clears the user's `AIFILL_*`/`SHPC_*`/`PHOTOCRAFT_*` variables and sets `AIFILL_DATA`,
 `SHP_PC_*` and `AIFILL_COMFY` to a temp dir / dead ports **before** the modules are imported (paths like `server.DATA` are computed at import time), runs
 `test_expand.py` as a plain-assert script, then unittest-discovers `tests/test_*.py`. To run a subset, use the same
 env isolation, e.g. temporarily narrow the `pattern=` in `run.py`, or run `python tests/test_expand.py` alone. Tests
@@ -62,10 +61,10 @@ worker on free ports with `--no-browser`; desktop tests check the host logic wit
   `launcher.update_config`, seam node copy that never overwrites) and the shortcut / `.desktop` scripts. The Settings &
   Info ComfyUI card calls `/api/setup` (`server.api_setup`, one `/object_info` for all `SETUP_METHODS`).
 - `src/shp_ai_fill/server.py` — `ThreadingHTTPServer` on 127.0.0.1. POST JSON routes in the `ROUTES` dict; every
-  route runs under a global `LOCK` except `NO_LOCK` (`/api/job`, `/api/cancel`, which must answer while a run is in
+  route runs under a global `LOCK` except `NO_LOCK` (`/api/job`, `/api/cancel`, `/api/segment`, which must answer while a run is in
   progress). The connection (`photocraft`, `photoshop` (Windows only) or `standalone`, `connection.json` in the data
   folder) gates the editor: in Standalone `bridge()` raises and `/api/pc/status` reports `code: "standalone"`.
-  Photoshop (being built, `PLAN-photoshop.md`): the UXP panel in `plugins/photoshop/` (`shp.ai-fill.connector`, fixed
+  Photoshop (since v0.3.0, `PLAN-photoshop.md`): the UXP panel in `plugins/photoshop/` (`shp.ai-fill.connector`, fixed
   to `localhost:18768`) pairs and polls `/api/photoshop/*` (`shared/photoshop.py` broker, copied from Portrait Tools);
   `Handler.do_POST`/`do_GET` take those routes before `LOCK` and before owner work accounting. Its `.ccx` (made with UXP
   Developer Tool > Package) lives in `plugins/releases/<manifest version>/`; `test_photoshop` checks it matches the source,

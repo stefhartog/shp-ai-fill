@@ -7,7 +7,7 @@ With options (a specific release, your ComfyUI folder and its seam node, a Deskt
 
     & ([scriptblock]::Create((irm https://github.com/stefhartog/shp-ai-fill/releases/latest/download/install.ps1))) -Version v0.5.2 -ComfyDir D:\ComfyUI_windows_portable -InstallNode -Desktop -NoLaunch
 
-Run it again to update to the newest release. It:
+Quit AI Fill from its tray menu and run it again to update to the newest release. It:
   1. checks for the WebView2 runtime (the desktop window);
   2. installs uv for the current user if it is missing;
   3. downloads the release's source into the install folder (default %LOCALAPPDATA%\Programs\shp-ai-fill);
@@ -155,4 +155,4 @@ if (-not $NoLaunch) {
     Step "Starting SHP AI Fill"
     Start-Process -FilePath $pythonw -ArgumentList @("-m", "shp_ai_fill.launcher", "--config", "`"$configPath`"") -WorkingDirectory $InstallDir
 }
-Write-Host "Open Setup check in AI Fill to see which ComfyUI nodes and models are still missing (MODELS.md lists them)."
+Write-Host "Open Settings & Info in AI Fill to see which ComfyUI nodes and models are still missing (MODELS.md lists them)."

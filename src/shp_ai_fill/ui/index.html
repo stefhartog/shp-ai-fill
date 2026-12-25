@@ -135,13 +135,13 @@
   </section>
   <section class="settings-card" id="xSetup"><h2>ComfyUI and models <span id="xSetupSummary"></span></h2>
     <ul id="xSetupList"></ul>
-    <div class="setup-actions"><button id="xSetupStart" hidden title="Start the local ComfyUI in the background. It keeps running when AI Fill quits.">Start ComfyUI</button><button id="xSetupRecheck" title="Ask ComfyUI and the connection again.">Check again</button></div>
+    <div class="setup-actions"><button id="xSetupStart" hidden title="Start the local ComfyUI in the background. Quit stops it again, unless manage_comfy is false in launcher.json.">Start ComfyUI</button><button id="xSetupRecheck" title="Ask ComfyUI and the connection again.">Check again</button></div>
     <p class="hint" id="xSetupNote" role="status"></p>
     <p>MODELS.md lists the custom nodes and model files each method needs. The address and folder come from launcher.json (comfy, comfy_dir) or AIFILL_COMFY / AIFILL_COMFY_DIR.</p>
   </section>
   <section class="settings-card"><h2>About</h2>
     <dl id="aboutFacts"></dl>
-    <p><strong>SHP AI Fill</strong> provides Crop &amp; Expand (outpainting) and Patch Fill (inpainting) for portraits through your own ComfyUI. It was split out of SHP Portrait Tools.</p>
+    <p><strong>SHP AI Fill</strong> provides Crop &amp; Expand (outpainting), Patch Fill (inpainting) and Select (selections from a text prompt) for portraits through your own ComfyUI. It was split out of SHP Portrait Tools.</p>
     <p>Generation runs in your local ComfyUI; pictures are not sent anywhere else. PhotoCraft and Photoshop integration is optional.</p>
     <p>Theme is saved in this browser. Crop &amp; Expand and Patch Fill keep their own settings and presets in the data folder.</p>
   </section>

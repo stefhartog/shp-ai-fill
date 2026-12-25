@@ -5,24 +5,36 @@ ComfyUI, its PyTorch/GPU environment, models and custom nodes are installed sepa
 
 ## ComfyUI models and nodes
 
-Crop calls an external [ComfyUI](https://github.com/comfyanonymous/ComfyUI) runtime. Follow
+AI Fill calls an external [ComfyUI](https://github.com/Comfy-Org/ComfyUI) runtime. Follow
 ComfyUI's current GPU/PyTorch installation instructions in its **own** `venv/` or `.venv/`,
 then install custom-node dependencies into that environment, not AI Fill's `.venv`.
+
+You only need the files and nodes of the methods you use; Settings & Info lists what each one still lacks:
+
+| Method | Used in | Custom nodes |
+|---|---|---|
+| [FLUX.2 dev](#flux2-dev-models) | Crop & Expand | ComfyUI-GGUF, comfyui-inpaint-nodes, seam-color-correct |
+| [FLUX.1 Fill](#flux1-fill-models) | Crop & Expand, Patch Fill | comfyui-inpaint-nodes, seam-color-correct |
+| [FLUX.2 Klein](#flux2-klein) | Crop & Expand | none |
+| [FLUX.3 Klein](#flux3-klein) | Crop & Expand, Patch Fill | none |
+| [SAM 3.1](#sam-31-the-select-tab) | Select | none |
+
 For **FLUX.2 dev**, use a ComfyUI revision supporting `ReferenceLatent`,
 `EmptyFlux2LatentImage` and `Flux2Scheduler`. **FLUX.1 Fill** instead uses core `UNETLoader`,
 `DualCLIPLoader` (type `flux`, device `cpu`), `InpaintModelConditioning` and `KSampler`.
-No FLUX.2-specific nodes or models are needed for Fill. The historical environment used ComfyUI 0.43
-and a 24 GB GPU; that is context, not a tested minimum VRAM/version guarantee.
+No FLUX.2-specific nodes or models are needed for Fill. AI Fill was developed on a 24 GB GPU; that is
+context, not a tested minimum. Keep ComfyUI up to date: FLUX.3 Klein and SAM 3.1 need recent versions.
 
 | Custom node | Required exported node | Installation source |
 |---|---|---|
 | ComfyUI-GGUF (FLUX.2 dev only) | `UnetLoaderGGUF` | [city96/ComfyUI-GGUF](https://github.com/city96/ComfyUI-GGUF), under `ComfyUI/custom_nodes/`; install its requirements using ComfyUI's Python. |
-| comfyui-inpaint-nodes | `INPAINT_ColorMatch` | [Acly/comfyui-inpaint-nodes](https://github.com/Acly/comfyui-inpaint-nodes), under `custom_nodes/`; follow its dependency instructions. Other inpainting weights are not used by this graph. |
-| seam-color-correct | `SeamColorCorrect` | Repo-managed copy: [`comfyui/custom_nodes/seam-color-correct/`](comfyui/custom_nodes/seam-color-correct/), included in source checkout/release. Install as below. |
+| comfyui-inpaint-nodes (FLUX.2 dev, FLUX.1 Fill) | `INPAINT_ColorMatch` | [Acly/comfyui-inpaint-nodes](https://github.com/Acly/comfyui-inpaint-nodes), under `custom_nodes/`; follow its dependency instructions. Other inpainting weights are not used by this graph. |
+| seam-color-correct (FLUX.2 dev, FLUX.1 Fill) | `SeamColorCorrect` | Repo-managed copy: [`comfyui/custom_nodes/seam-color-correct/`](comfyui/custom_nodes/seam-color-correct/), included in source checkout/release. Install as below. |
 
 ### Installing the included seam node
 
-From the AI Fill checkout (or extracted source release), copy the whole package to a fresh
+The installer does this with `--comfy-dir DIR --install-node` (Windows: `-ComfyDir DIR -InstallNode`). By hand,
+from the AI Fill checkout (or extracted source release), copy the whole package to a fresh
 ComfyUI installation. The following refuses to overwrite an existing node:
 
 ```sh
@@ -36,8 +48,8 @@ An existing destination must be reviewed manually; do not overwrite a working cu
 without comparing it. The package imports only `torch` and `torch.nn.functional`, supplied
 by ComfyUI's own PyTorch environment; do not add torch to AI Fill's environment for this node.
 It registers `SeamColorCorrect` with IMAGE/IMAGE/MASK inputs and an IMAGE output.
-Restart **ComfyUI**, when no generation is active, after installing the node. AI Fill does not
-perform that restart. Once ComfyUI is running, verify registration without generation:
+Restart **ComfyUI**, when no generation is active, after installing the node (AI Fill's own Restart keeps
+ComfyUI running). Once ComfyUI is running, verify registration without generation:
 
 ```sh
 curl -fsS http://127.0.0.1:8188/object_info/SeamColorCorrect
@@ -47,7 +59,14 @@ The JSON must contain a
 `SeamColorCorrect` entry; an empty object or startup import error means it has not loaded.
 Dev/Fill readiness requires this node; Klein's local seam correction does not.
 
-### FLUX.2 Klein: third expansion method
+The copied `__init__.py` is byte-identical to the existing local node at the time of copying:
+SHA-256 `f14e335bf4ffb87117f767392bb23adef07441c72678b426ca362fd362c161e8`.
+Its docstring explicitly identifies a port of **OpenFill's `quality.seam_field`**; this is
+not a claim of an independently original algorithm. The source carried no separate license
+file, and this copy introduces no invented license grant. Review rights before redistribution.
+Only source was copied, not Python caches, weights or the ComfyUI environment.
+
+### FLUX.2 Klein
 
 | File | ComfyUI folder | Upstream |
 |---|---|---|
@@ -72,7 +91,7 @@ external model locations fail conservatively. Compatible shapes do not prove
 training family, effectiveness or a recommended step count. Follow the adapter's
 publisher guidance and upstream licences; AI Fill downloads no models.
 
-### FLUX.3 Klein: fourth expansion method, and a Patch Fill method
+### FLUX.3 Klein
 
 | File | ComfyUI folder | Upstream |
 |---|---|---|
@@ -112,13 +131,6 @@ Klein redraws what it sees in the reference instead of removing it. The result i
 `patch3_feathering` inward feather, as with FLUX.1 Fill. Its settings are `patch3_*` fields in Patch
 Fill's own settings file: 16 steps, about 1 MP, feather 16 px.
 
-The copied `__init__.py` is byte-identical to the existing local node at the time of copying:
-SHA-256 `f14e335bf4ffb87117f767392bb23adef07441c72678b426ca362fd362c161e8`.
-Its docstring explicitly identifies a port of **OpenFill's `quality.seam_field`**; this is
-not a claim of an independently original algorithm. The source carried no separate license
-file, and this copy introduces no invented license grant. Review rights before redistribution.
-Only source was copied, not Python caches, weights or the ComfyUI environment.
-
 ### SAM 3.1: the Select tab
 
 Select uses only core ComfyUI nodes (`CheckpointLoaderSimple`, `CLIPTextEncode`, `SAM3_Detect`,
@@ -131,7 +143,7 @@ comes back at full resolution; grow px widens it, and feather px softens only th
 editor or saved. SAM 3.1 in ComfyUI is a little rougher than Portrait Tools' SAM 3 (`transformers`) and
 can miss fine line work, so correct the selection with Paint and Erase.
 
-### FLUX.2 models (existing method)
+### FLUX.2 dev models
 
 Place the following files under the ComfyUI model directories, or equivalent locations
 registered through ComfyUI's model-path configuration. Names/case must match the dropdown
@@ -139,29 +151,28 @@ selection or environment variable exactly:
 
 | File used by default | ComfyUI location | Source |
 |---|---|---|
-| `flux2-dev-q3_k_m.gguf` | `models/unet/` (GGUF loader) | [city96/FLUX.2-dev-gguf](https://huggingface.co/city96/FLUX.2-dev-gguf): upstream filename is `flux2-dev-Q3_K_M.gguf`; rename locally to the lowercase default or select its actual name in Crop. |
+| `flux2-dev-q3_k_m.gguf` | `models/unet/` (GGUF loader) | [city96/FLUX.2-dev-gguf](https://huggingface.co/city96/FLUX.2-dev-gguf): upstream filename is `flux2-dev-Q3_K_M.gguf`; rename locally to the lowercase default or select its actual name in AI Fill. |
 | `mistral_3_small_flux2_fp8.safetensors` | `models/text_encoders/` | [Comfy-Org/Flux-2-Dev](https://huggingface.co/Comfy-Org/Flux-2-Dev/tree/main/split_files/text_encoders) |
 | `flux2-vae.safetensors` | `models/vae/` | [Comfy-Org/Flux-2-Dev](https://huggingface.co/Comfy-Org/Flux-2-Dev/tree/main/split_files/vae) |
 | `Flux_2-Turbo-LoRA_comfyui.safetensors` | `models/loras/` | [Comfy-Org/Flux-2-Dev](https://huggingface.co/Comfy-Org/Flux-2-Dev/tree/main/split_files/loras); optional only when **turbo lora** is off. |
 | `4xNomos8k_atd_jpg.safetensors` | `models/upscale_models/` | [Phips/4xNomos8k_atd_jpg](https://huggingface.co/Phips/4xNomos8k_atd_jpg) |
 
 These source listings/filenames were inspected; multi-GB weights were not downloaded for
-this documentation update. No verified full Crop weight checksums are recorded here.
+this documentation update. No verified full weight checksums are recorded here.
 Pin the chosen upstream revision, compare the downloaded file's SHA-256 with that revision's
 published LFS `oid sha256` (when available), and retain the digest with your deployment.
 Review upstream model licenses/access conditions, especially [FLUX.2-dev](https://huggingface.co/black-forest-labs/FLUX.2-dev).
 
-Crop's model/upscaler dropdowns choose alternative installed files. FLUX.2 also offers
+The model/upscaler dropdowns choose alternative installed files. FLUX.2 also offers
 **Lanczos (no model)**: selecting it skips neural upscaling and does not require the upscale
 model or `UpscaleModelLoader` / `ImageUpscaleWithModel` nodes. Its existing neural upscaler
-remains the default. `AIFILL_CLIP`, `AIFILL_VAE`
-and `AIFILL_LORA` override the encoder/VAE/LoRA filenames. There is no model auto-download in AI Fill.
+remains the default. There is no model auto-download in AI Fill.
 Its `/api/status` queries ComfyUI `/object_info` and reports missing nodes/models for the selected method before
 Generate is enabled; it is a presence check, not an inference/VRAM compatibility test.
 
-### FLUX.1 Fill models (additional method)
+### FLUX.1 Fill models
 
-Select **FLUX.1 Fill** in Crop's method dropdown. This is native Fill, not FLUX.1 dev/Kontext,
+Select **FLUX.1 Fill** in the method dropdown of Crop & Expand or Patch Fill. This is native Fill, not FLUX.1 dev/Kontext,
 FLUX.2, GGUF, or a Nunchaku checkpoint. It uses the full Fill weights cast by `UNETLoader`
 to `fp8_e4m3fn` at load time; it does not require a separate pre-quantized FP8 diffusion file.
 
@@ -177,7 +188,7 @@ weights were not downloaded or rehashed for this addition. Follow the revision/L
 procedure above for a fresh download. Review the Fill model's license/access conditions,
 including its non-commercial terms, before use.
 
-The existing inpaint colour-match and included seam node are required for Fill. Crop converts
+The existing inpaint colour-match and included seam node are required for Fill. AI Fill converts
 the source to sRGB before upload, so the standalone workflow's `LoadImageSRGB` custom loader
 is not required. The Fill graph scales the feather mask to the 0.5 MP generation canvas,
 uses `InpaintModelConditioning` with `noise_mask=false`, then Euler/simple sampling, CFG 1,
@@ -193,15 +204,30 @@ nodes. It uses the same models as FLUX.2 but persists independently as `fill_ups
 
 Settings `fill_guidance`, `fill_steps`, `fill_megapixels`, `fill_feathering` and `fill_unet`
 are independent of existing FLUX.2 fields. Fill defaults are 30 / 28 / 0.5 / 64 /
-`flux1-fill-dev.safetensors`. `AIFILL_FILL_CLIP_L`, `AIFILL_FILL_T5` and `AIFILL_FILL_VAE`
-override its encoder/VAE filenames, without affecting FLUX.2. The Fill **text encoding**
+`flux1-fill-dev.safetensors`. The Fill **text encoding**
 selector persists `fill_clip_device`: `cpu` (default) or `default` (ComfyUI GPU/auto
 placement and offloading). The original proven workflow uses CPU; GPU fit/performance is
-not guaranteed, even with smaller diffusion weights. This choice is included in presets.
+not guaranteed, even with smaller diffusion weights. This choice is shared by Crop & Expand and Patch Fill and is not part of presets.
 With either option,
 this is not CPU-only diffusion and does not guarantee a particular GPU memory budget.
 The model dropdown reflects `UNETLoader`'s files: choose genuine full FLUX.1 Fill weights,
 not another architecture or the experimental `svdq` Nunchaku weights.
+
+### Model file names
+
+Models, LoRAs and upscalers with a dropdown are chosen in AI Fill. The others can be overridden with an
+environment variable (the file name as ComfyUI lists it):
+
+| Variable | Default | Used by |
+|---|---|---|
+| `AIFILL_CLIP` | `mistral_3_small_flux2_fp8.safetensors` | FLUX.2 dev |
+| `AIFILL_LORA` | `Flux_2-Turbo-LoRA_comfyui.safetensors` | FLUX.2 dev |
+| `AIFILL_VAE` | `flux2-vae.safetensors` | FLUX.2 dev, FLUX.2 Klein, FLUX.3 Klein |
+| `AIFILL_KLEIN_CLIP` | `qwen_3_8b_fp8mixed.safetensors` | FLUX.2 Klein |
+| `AIFILL_FILL_CLIP_L` | `clip_l.safetensors` | FLUX.1 Fill |
+| `AIFILL_FILL_T5` | `t5xxl_fp8_e4m3fn_scaled.safetensors` | FLUX.1 Fill |
+| `AIFILL_FILL_VAE` | `ae.safetensors` | FLUX.1 Fill |
+| `AIFILL_SAM_MODEL` | `sam3.1_multiplex_fp16.safetensors` | Select |
 
 AI Fill defaults to `http://127.0.0.1:8188` (`--comfy` / `AIFILL_COMFY` override).
 AI Fill does not change or install that ComfyUI checkout. See [README.md](README.md) for

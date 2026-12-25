@@ -90,7 +90,7 @@ def main(argv=None):
                              capture_output=True, text=True, timeout=60)
     if runtime.returncode:
         print("Desktop window runtime unavailable: " + (runtime.stderr or runtime.stdout).strip() +
-              ". Run `uv sync --locked`, or start with `shp-ai-fill --no-browser` and open http://127.0.0.1:18770/.",
+              " Until that is fixed, start with `shp-ai-fill --no-browser` and open http://127.0.0.1:18770/.",
               file=sys.stderr)
     print(json.dumps({"launcher": str(launcher), "application": str(application), "desktop": str(shortcut),
                       "icon": str(icon)}, indent=2))

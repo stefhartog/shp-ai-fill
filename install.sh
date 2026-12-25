@@ -7,7 +7,7 @@
 #
 #   curl -LsSf https://github.com/stefhartog/shp-ai-fill/releases/latest/download/install.sh | sh -s -- --version v0.5.2 --comfy-dir ~/ComfyUI --install-node --no-launch
 #
-# Run it again to update to the newest release. It:
+# Quit AI Fill from its tray menu and run it again to update to the newest release. It:
 #   1. installs uv for the current user if it is missing;
 #   2. downloads the release's source into the install folder (default ~/.local/share/shp-ai-fill-app);
 #   3. installs Python 3.13 and the locked dependencies (including the Qt desktop window) with uv, and checks
@@ -125,9 +125,10 @@ step "Checking the desktop window"
 if ! check=$("$INSTALL_DIR/.venv/bin/python" -m shp_ai_fill.desktop.qt_controller --check \
         --url http://127.0.0.1:18770/ --data-dir "$HOME" 2>&1); then
     printf '%s\n' "$check" >&2
-    warn "The Qt window cannot start here (see above). Most often a system library is missing, e.g. libxcb-cursor0"
-    warn "(Debian/Ubuntu) or xcb-util-cursor (Fedora/Arch); install it and run this again. Until then, start AI Fill"
-    warn "with 'shp-ai-fill --no-browser' and open http://127.0.0.1:18768/ in a browser."
+    warn "The Qt window cannot start here (see above). Most often a system library is missing; install it and run this again:"
+    warn "  Fedora:        sudo dnf install nspr nss nss-util libxkbfile"
+    warn "  Debian/Ubuntu: sudo apt install libnspr4 libnss3 libxkbfile1"
+    warn "Until then, start AI Fill with '~/.local/bin/shp-ai-fill --no-browser' and open http://127.0.0.1:18770/ in a browser."
     LAUNCH=0
 fi
 
@@ -156,5 +157,5 @@ if [ "$LAUNCH" -eq 1 ]; then
     step "Starting SHP AI Fill"
     nohup "$HOME/.local/bin/shp-ai-fill" --config "$CONFIG" >/dev/null 2>&1 &
 fi
-echo "Open Setup check in AI Fill to see which ComfyUI nodes and models are still missing (MODELS.md lists them)."
-echo "GNOME needs the AppIndicator extension for the tray icon."
+echo "Open Settings & Info in AI Fill to see which ComfyUI nodes and models are still missing (MODELS.md lists them)."
+echo "GNOME needs the AppIndicator extension for the tray icon (Fedora: sudo dnf install gnome-shell-extension-appindicator)."

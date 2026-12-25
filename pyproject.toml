@@ -20,7 +20,7 @@ dependencies = [
 shp-ai-fill = "shp_ai_fill.launcher:main"
 # The web UI alone, in a browser tab (development, or machines without the desktop runtime).
 shp-ai-fill-web = "shp_ai_fill.app:main"
-# Old command names, kept for one release; remove after the next tagged release.
+# Old command names, still kept for existing shortcuts and scripts.
 shp-photocraft-crop = "shp_ai_fill.app:main"
 shpcrop = "shp_ai_fill.app:main"
 

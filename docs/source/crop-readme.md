@@ -1,3 +1,6 @@
+> Historical note from the original `shpcrop` project. Commands, paths and settings here are outdated; see the
+> [README](../../README.md) for the current app.
+
 # shpcrop
 
 Grow a picture to a preset ratio (for example Instagram 4:5) and let **your own ComfyUI** fill the new area with FLUX.2

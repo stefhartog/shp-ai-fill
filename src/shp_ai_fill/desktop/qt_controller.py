@@ -363,7 +363,10 @@ def check_runtime():
         from qtpy import API_NAME, QtCore
         from qtpy.QtWebEngineWidgets import QWebEngineView  # noqa: F401
     except ImportError as error:
-        raise SystemExit(f"Missing Linux desktop dependency: {error}. Run `uv sync --locked`.")
+        # A missing .so is a system library (NSS, xkbfile, ...), which uv cannot install.
+        advice = ("Install the system package that provides it (README: Fedora and other Linux)"
+                  if ".so" in str(error) else "Run `uv sync --locked`")
+        raise SystemExit(f"Missing Linux desktop dependency: {error}. {advice}.")
     print(f"pywebview and {API_NAME} {QtCore.qVersion()} with Qt WebEngine available")
 
 
